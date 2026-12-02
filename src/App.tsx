@@ -1,8 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import './App.css'
 import letterboxdData from './data/letterboxd.json'
 
 type TabId = 'about' | 'media'
+type MediaCategory = 'movies' | 'games' | 'music'
+
+type SelectedFilm = {
+  title: string
+  link: string
+  poster?: string
+  year?: number | null
+  rating?: number | null
+  liked?: boolean
+  watchedDate?: string | null
+  review?: string | null
+  caretX?: number
+}
+
+// Optional custom reviews keyed by Letterboxd film slug (overrides Letterboxd RSS review)
+const CUSTOM_REVIEWS: Record<string, string> = {}
 
 const CAROUSEL_STEPS = 3
 const CAROUSEL_INTERVAL_MS = 4000
@@ -12,39 +28,85 @@ function getFilmSlug(url: string) {
   return match ? match[1] : null
 }
 
+function formatStars(rating: number | null | undefined) {
+  if (rating === null || rating === undefined) return null
+  const full = Math.floor(rating)
+  const half = rating % 1 >= 0.5 ? '½' : ''
+  return `${'★'.repeat(full)}${half}`
+}
+
+function formatDate(dateStr: string | null | undefined) {
+  if (!dateStr) return null
+  const [y, m, d] = dateStr.split('-').map(Number)
+  if (!y || !m || !d) return dateStr
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState<TabId>('about')
+  const [mediaCategory, setMediaCategory] = useState<MediaCategory>('movies')
   const [carouselStep, setCarouselStep] = useState(0)
   const [carouselPaused, setCarouselPaused] = useState(false)
+  const [selectedFilm, setSelectedFilm] = useState<SelectedFilm | null>(null)
+  const [displayedFilm, setDisplayedFilm] = useState<SelectedFilm | null>(null)
   const carouselRef = useRef<HTMLDivElement>(null)
+  const listBlockRef = useRef<HTMLDivElement>(null)
 
-  const posterBySlug = new Map<string, string>()
+  const moviesConnected = mediaCategory === 'movies'
+
+  useEffect(() => {
+    if (selectedFilm) {
+      setDisplayedFilm(selectedFilm)
+      return
+    }
+    const timeout = window.setTimeout(() => setDisplayedFilm(null), 280)
+    return () => window.clearTimeout(timeout)
+  }, [selectedFilm])
+
+  const entryBySlug = new Map<string, (typeof letterboxdData.entries)[number]>()
   for (const entry of letterboxdData.entries) {
     const slug = getFilmSlug(entry.link)
-    if (slug && entry.poster && !posterBySlug.has(slug)) {
-      posterBySlug.set(slug, entry.poster)
+    if (slug && !entryBySlug.has(slug)) {
+      entryBySlug.set(slug, entry)
     }
   }
 
   useEffect(() => {
-    if (activeTab !== 'media' || carouselPaused) return
+    if (activeTab !== 'media' || !moviesConnected || carouselPaused || selectedFilm) return
     const timer = window.setInterval(() => {
       setCarouselStep((prev) => (prev + 1) % CAROUSEL_STEPS)
     }, CAROUSEL_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [activeTab, carouselPaused])
+  }, [activeTab, moviesConnected, carouselPaused, selectedFilm])
 
   useEffect(() => {
-    if (activeTab !== 'media') return
+    if (!selectedFilm) return
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setSelectedFilm(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedFilm])
+
+  useEffect(() => {
+    if (activeTab !== 'media' || !moviesConnected) return
     const el = carouselRef.current
     if (!el) return
     const maxScroll = el.scrollWidth - el.clientWidth
     const target = CAROUSEL_STEPS > 1 ? (maxScroll * carouselStep) / (CAROUSEL_STEPS - 1) : 0
     el.scrollTo({ left: target, behavior: 'smooth' })
-  }, [activeTab, carouselStep])
+  }, [activeTab, moviesConnected, carouselStep])
 
   return (
     <main className="page">
+      <button type="button" className="pro-mode-btn">
+        Professional Mode
+      </button>
+
       <section className="hero">
         <div className="hero-content">
           <div className="hero-main">
@@ -202,61 +264,252 @@ function App() {
             </div>
           ) : (
             <div role="tabpanel" id="panel-media" aria-labelledby="tab-media" className="media-panel">
-              {letterboxdData.lists.map((list) => (
-                <div
-                  key={list.id}
-                  className="lb-list-block"
-                  onMouseEnter={() => setCarouselPaused(true)}
-                  onMouseLeave={() => setCarouselPaused(false)}
+              <div className="media-nav" role="tablist" aria-label="Media categories">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaCategory === 'movies'}
+                  className={`media-nav-item ${mediaCategory === 'movies' ? 'is-active' : ''}`}
+                  onClick={() => setMediaCategory('movies')}
                 >
-                  <a href={list.link} target="_blank" rel="noreferrer" className="lb-list-title">
-                    {list.title} ↗
-                  </a>
-                  <div className="lb-carousel" ref={carouselRef}>
-                    {list.films.map((film) => {
-                      const slug = getFilmSlug(film.link)
-                      const poster =
-                        ('poster' in film && typeof film.poster === 'string' ? film.poster : undefined) ??
-                        (slug ? posterBySlug.get(slug) : undefined)
-                      return (
-                        <a
-                          key={film.link}
-                          href={film.link}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="lb-carousel-card"
-                        >
-                          {poster ? (
-                            <img
-                              src={poster}
-                              alt={`${film.title} poster`}
-                              className="lb-carousel-poster"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="lb-carousel-poster lb-carousel-fallback">
-                              {film.title}
+                  Movies
+                </button>
+                <span className="media-nav-sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaCategory === 'games'}
+                  className={`media-nav-item ${mediaCategory === 'games' ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setMediaCategory('games')
+                    setSelectedFilm(null)
+                  }}
+                >
+                  Video Games
+                </button>
+                <span className="media-nav-sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaCategory === 'music'}
+                  className={`media-nav-item ${mediaCategory === 'music' ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setMediaCategory('music')
+                    setSelectedFilm(null)
+                  }}
+                >
+                  Music
+                </button>
+              </div>
+
+              {moviesConnected && (
+                <div key="movies" className="media-section">
+                  {letterboxdData.lists.map((list) => (
+                    <div
+                      key={list.id}
+                      ref={listBlockRef}
+                      className="lb-list-block"
+                      onMouseEnter={() => setCarouselPaused(true)}
+                      onMouseLeave={() => setCarouselPaused(false)}
+                    >
+                      <a href={list.link} target="_blank" rel="noreferrer" className="lb-list-title">
+                        {list.title} ↗
+                      </a>
+                      <div className="lb-carousel" ref={carouselRef}>
+                        {list.films.map((film) => {
+                          const slug = getFilmSlug(film.link)
+                          const matchedEntry = slug ? entryBySlug.get(slug) : undefined
+                          const poster =
+                            ('poster' in film && typeof film.poster === 'string' ? film.poster : undefined) ??
+                            matchedEntry?.poster ??
+                            undefined
+                          const review =
+                            (slug && CUSTOM_REVIEWS[slug]) || matchedEntry?.review || null
+
+                          return (
+                            <button
+                              key={film.link}
+                              type="button"
+                              className={`lb-carousel-card ${selectedFilm?.title === film.title ? 'is-selected' : ''}`}
+                              aria-expanded={selectedFilm?.title === film.title}
+                              onClick={(e) => {
+                                const cardRect = e.currentTarget.getBoundingClientRect()
+                                const containerRect = listBlockRef.current?.getBoundingClientRect()
+                                let caretX = 74
+                                if (containerRect) {
+                                  const rawX = cardRect.left + cardRect.width / 2 - containerRect.left
+                                  caretX = Math.max(28, Math.min(containerRect.width - 28, rawX))
+                                }
+                                setSelectedFilm((prev) =>
+                                  prev?.title === film.title
+                                    ? null
+                                    : {
+                                        title: film.title,
+                                        link: matchedEntry?.link ?? film.link,
+                                        poster,
+                                        year: matchedEntry?.filmYear,
+                                        rating: matchedEntry?.rating,
+                                        liked: matchedEntry?.liked,
+                                        watchedDate: matchedEntry?.watchedDate,
+                                        review,
+                                        caretX,
+                                      },
+                                )
+                              }}
+                            >
+                              {poster ? (
+                                <img
+                                  src={poster}
+                                  alt={`${film.title} poster`}
+                                  className="lb-carousel-poster"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div className="lb-carousel-poster lb-carousel-fallback">
+                                  {film.title}
+                                </div>
+                              )}
+                              <span className="lb-carousel-caption">{film.title}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      <div className={`film-review-collapse ${selectedFilm ? 'is-open' : ''}`}>
+                        <div className="film-review-collapse-inner">
+                          {displayedFilm && (
+                            <div
+                              className="film-review-box"
+                              role="region"
+                              aria-labelledby="film-review-title"
+                              style={{ '--caret-x': `${displayedFilm.caretX ?? 74}px` } as CSSProperties}
+                            >
+                              <button
+                                type="button"
+                                className="film-review-close"
+                                aria-label="Close review"
+                                onClick={() => setSelectedFilm(null)}
+                              >
+                                ×
+                              </button>
+
+                              <div key={displayedFilm.title} className="film-review-content">
+                                <div className="film-review-left">
+                                  <div className="film-review-header film-stagger-1">
+                                    <h3 id="film-review-title" className="film-review-title">
+                                      {displayedFilm.title}
+                                    </h3>
+                                    {displayedFilm.year && (
+                                      <span className="film-review-year">{displayedFilm.year}</span>
+                                    )}
+                                  </div>
+
+                                  {(displayedFilm.rating != null ||
+                                    displayedFilm.liked ||
+                                    displayedFilm.watchedDate) && (
+                                    <div className="film-review-meta film-stagger-2">
+                                      {displayedFilm.rating != null && (
+                                        <span className="lb-stars">{formatStars(displayedFilm.rating)}</span>
+                                      )}
+                                      {displayedFilm.liked && <span className="lb-like">♥</span>}
+                                      {displayedFilm.watchedDate && (
+                                        <span>Watched {formatDate(displayedFilm.watchedDate)}</span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {displayedFilm.review ? (
+                                    <p className="film-review-text film-stagger-3">{displayedFilm.review}</p>
+                                  ) : (
+                                    <p className="film-review-empty film-stagger-3">
+                                      No review written yet.
+                                    </p>
+                                  )}
+
+                                  <a
+                                    href={displayedFilm.link}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="film-review-link film-stagger-4"
+                                  >
+                                    View on Letterboxd ↗
+                                  </a>
+                                </div>
+
+                                {displayedFilm.poster && (
+                                  <div className="film-review-right">
+                                    <div className="film-review-poster-wrap">
+                                      <img
+                                        src={displayedFilm.poster}
+                                        alt={`${displayedFilm.title} poster`}
+                                        className="film-review-poster"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           )}
-                          <span className="lb-carousel-caption">{film.title}</span>
-                        </a>
-                      )
-                    })}
-                  </div>
-                  <div className="lb-notches" role="tablist" aria-label="Carousel pages">
-                    {Array.from({ length: CAROUSEL_STEPS }).map((_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        className={`lb-notch ${carouselStep === idx ? 'is-active' : ''} ${carouselPaused ? 'is-paused' : ''}`}
-                        aria-label={`Slide ${idx + 1} of ${CAROUSEL_STEPS}`}
-                        aria-current={carouselStep === idx ? 'true' : undefined}
-                        onClick={() => setCarouselStep(idx)}
-                      />
-                    ))}
+                        </div>
+                      </div>
+
+                      <div className="lb-notches" role="tablist" aria-label="Carousel pages">
+                        {Array.from({ length: CAROUSEL_STEPS }).map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className={`lb-notch ${carouselStep === idx ? 'is-active' : ''} ${carouselPaused || selectedFilm ? 'is-paused' : ''}`}
+                            aria-label={`Slide ${idx + 1} of ${CAROUSEL_STEPS}`}
+                            aria-current={carouselStep === idx ? 'true' : undefined}
+                            onClick={() => setCarouselStep(idx)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="lb-subsection">
+                    <h3 className="lb-list-title">All-Time Favorites</h3>
+                    <div className="lb-favorites-grid" aria-label="All-time favorite movies coming soon">
+                      {Array.from({ length: 4 }).map((_, idx) => (
+                        <div key={idx} className="lb-favorite-placeholder">
+                          <span>Soon</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              ))}
+              )}
+
+              {mediaCategory === 'games' && (
+                <div key="games" className="media-section">
+                  <div className="lb-subsection">
+                    <h3 className="lb-list-title">All-Time Favorites</h3>
+                    <div className="lb-favorites-grid" aria-label="Favorite video games coming soon">
+                      {Array.from({ length: 4 }).map((_, idx) => (
+                        <div key={idx} className="lb-favorite-placeholder">
+                          <span>Soon</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {mediaCategory === 'music' && (
+                <div key="music" className="media-section">
+                  <div className="lb-subsection">
+                    <h3 className="lb-list-title">Favorite Albums</h3>
+                    <div className="lb-favorites-grid" aria-label="Favorite albums coming soon">
+                      {Array.from({ length: 4 }).map((_, idx) => (
+                        <div key={idx} className="lb-favorite-placeholder lb-favorite-placeholder--square">
+                          <span>Soon</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
