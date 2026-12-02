@@ -1,12 +1,133 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import './App.css'
 import letterboxdData from './data/letterboxd.json'
+import backloggdData from './data/backloggd.json'
+import topArtistsData from './data/top-artists.json'
+import playlistsData from './data/playlists.json'
+import booksData from './data/books.json'
+import showsData from './data/shows.json'
+import initialStickyNotes from './data/sticky-notes.json'
 
 type TabId = 'about' | 'media'
-type MediaCategory = 'movies' | 'games' | 'music'
+type MediaCategory = 'movies' | 'shows' | 'games' | 'music' | 'books'
+
+type PlaylistTrack = {
+  title: string
+  artist: string
+  cover?: string | null
+  link: string
+  previewUrl?: string | null
+}
+
+const previewCache = new Map<string, string | null>()
+
+async function resolvePreviewUrl(
+  title: string,
+  artist: string,
+  knownUrl?: string | null,
+): Promise<string | null> {
+  if (knownUrl) return knownUrl
+  const cacheKey = `${title}::${artist}`.toLowerCase()
+  if (previewCache.has(cacheKey)) return previewCache.get(cacheKey) ?? null
+
+  try {
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+    const term = encodeURIComponent(`${title} ${artist.split(',')[0] ?? ''}`.trim())
+    const res = await fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=8&term=${term}`)
+    if (!res.ok) return null
+    const data = (await res.json()) as {
+      results?: { trackName?: string; previewUrl?: string }[]
+    }
+    const target = norm(title)
+    const hit =
+      (data.results ?? []).find((r) => r.previewUrl && norm(r.trackName ?? '').includes(target)) ??
+      (data.results ?? []).find((r) => r.previewUrl)
+    const url = hit?.previewUrl ?? null
+    previewCache.set(cacheKey, url)
+    return url
+  } catch {
+    return null
+  }
+}
+
+function useAudioPreview() {
+  const [playingKey, setPlayingKey] = useState<string | null>(null)
+  const [loadingKey, setLoadingKey] = useState<string | null>(null)
+  const [progress, setProgress] = useState(0)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  const stop = useCallback(() => {
+    const audio = audioRef.current
+    if (audio) {
+      audio.pause()
+      audio.currentTime = 0
+    }
+    setPlayingKey(null)
+    setLoadingKey(null)
+    setProgress(0)
+  }, [])
+
+  const toggle = async (
+    key: string,
+    title: string,
+    artist: string,
+    knownUrl?: string | null,
+    fallbackLink?: string,
+  ) => {
+    let audio = audioRef.current
+    if (!audio) {
+      audio = new Audio()
+      audio.volume = 0.7
+      audio.addEventListener('timeupdate', () => {
+        if (audio && audio.duration > 0) {
+          setProgress(audio.currentTime / audio.duration)
+        }
+      })
+      audio.addEventListener('ended', () => {
+        setPlayingKey(null)
+        setProgress(0)
+      })
+      audioRef.current = audio
+    }
+
+    if (playingKey === key && !audio.paused) {
+      stop()
+      return
+    }
+
+    setLoadingKey(key)
+    const url = await resolvePreviewUrl(title, artist, knownUrl)
+    setLoadingKey(null)
+
+    if (!url) {
+      if (fallbackLink) window.open(fallbackLink, '_blank', 'noopener,noreferrer')
+      return
+    }
+
+    audio.src = url
+    setProgress(0)
+    setPlayingKey(key)
+    void audio.play().catch(() => {
+      setPlayingKey(null)
+      setProgress(0)
+    })
+  }
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current.src = ''
+      }
+    }
+  }, [])
+
+  return { playingKey, loadingKey, progress, toggle, stop }
+}
 
 type SelectedFilm = {
   title: string
+  subtitle?: string | null
   link: string
   poster?: string
   year?: number | null
@@ -14,6 +135,7 @@ type SelectedFilm = {
   liked?: boolean
   watchedDate?: string | null
   review?: string | null
+  tracks?: PlaylistTrack[]
   caretX?: number
 }
 
@@ -46,42 +168,120 @@ function formatDate(dateStr: string | null | undefined) {
   })
 }
 
-function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('about')
-  const [mediaCategory, setMediaCategory] = useState<MediaCategory>('movies')
+type MediaListItem = {
+  title: string
+  subtitle?: string | null
+  link: string
+  poster?: string | null
+  year?: number | null
+  rating?: number | null
+  liked?: boolean
+  watchedDate?: string | null
+  review?: string | null
+  tracks?: PlaylistTrack[]
+}
+
+type MediaList = {
+  id: string
+  title: string
+  link: string
+  items: MediaListItem[]
+}
+
+type LetterboxdList = (typeof letterboxdData.lists)[number]
+type LetterboxdEntry = (typeof letterboxdData.entries)[number]
+
+function toMovieMediaList(
+  list: LetterboxdList,
+  entryBySlug: Map<string, LetterboxdEntry>,
+): MediaList {
+  return {
+    id: list.id,
+    title: list.title,
+    link: list.link,
+    items: list.films.map((film) => {
+      const slug = getFilmSlug(film.link)
+      const matchedEntry = slug ? entryBySlug.get(slug) : undefined
+      const poster =
+        ('poster' in film && typeof film.poster === 'string' ? film.poster : undefined) ??
+        matchedEntry?.poster ??
+        undefined
+      const review = (slug && CUSTOM_REVIEWS[slug]) || matchedEntry?.review || null
+      return {
+        title: film.title,
+        link: matchedEntry?.link ?? film.link,
+        poster,
+        year: matchedEntry?.filmYear,
+        rating: matchedEntry?.rating,
+        liked: matchedEntry?.liked,
+        watchedDate: matchedEntry?.watchedDate,
+        review,
+      }
+    }),
+  }
+}
+
+function MediaListBlock({
+  list,
+  sourceLabel,
+  active,
+  square = false,
+}: {
+  list: MediaList
+  sourceLabel?: string
+  active: boolean
+  square?: boolean
+}) {
   const [carouselStep, setCarouselStep] = useState(0)
   const [carouselPaused, setCarouselPaused] = useState(false)
+  const [canScroll, setCanScroll] = useState(list.items.length > 4)
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(list.items.length > 4)
   const [selectedFilm, setSelectedFilm] = useState<SelectedFilm | null>(null)
   const [displayedFilm, setDisplayedFilm] = useState<SelectedFilm | null>(null)
+  const preview = useAudioPreview()
   const carouselRef = useRef<HTMLDivElement>(null)
   const listBlockRef = useRef<HTMLDivElement>(null)
+  const cardRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const skipNextStepScrollRef = useRef(false)
+  const programmaticScrollUntilRef = useRef(0)
 
-  const moviesConnected = mediaCategory === 'movies'
+  useEffect(() => {
+    const el = carouselRef.current
+    if (!el) return
+    const checkScrollable = () => {
+      const maxScroll = el.scrollWidth - el.clientWidth
+      setCanScroll(maxScroll > 2)
+      setCanScrollLeft(el.scrollLeft > 2)
+      setCanScrollRight(el.scrollLeft < maxScroll - 2)
+    }
+    checkScrollable()
+    const observer = new ResizeObserver(checkScrollable)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [list.items.length])
+
+  const isCarousel = canScroll
+
+  const { stop: stopPreview } = preview
 
   useEffect(() => {
     if (selectedFilm) {
       setDisplayedFilm(selectedFilm)
       return
     }
+    stopPreview()
     const timeout = window.setTimeout(() => setDisplayedFilm(null), 280)
     return () => window.clearTimeout(timeout)
-  }, [selectedFilm])
-
-  const entryBySlug = new Map<string, (typeof letterboxdData.entries)[number]>()
-  for (const entry of letterboxdData.entries) {
-    const slug = getFilmSlug(entry.link)
-    if (slug && !entryBySlug.has(slug)) {
-      entryBySlug.set(slug, entry)
-    }
-  }
+  }, [selectedFilm, stopPreview])
 
   useEffect(() => {
-    if (activeTab !== 'media' || !moviesConnected || carouselPaused || selectedFilm) return
+    if (!active || !isCarousel || carouselPaused || selectedFilm) return
     const timer = window.setInterval(() => {
       setCarouselStep((prev) => (prev + 1) % CAROUSEL_STEPS)
     }, CAROUSEL_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [activeTab, moviesConnected, carouselPaused, selectedFilm])
+  }, [active, isCarousel, carouselPaused, selectedFilm])
 
   useEffect(() => {
     if (!selectedFilm) return
@@ -93,13 +293,1444 @@ function App() {
   }, [selectedFilm])
 
   useEffect(() => {
-    if (activeTab !== 'media' || !moviesConnected) return
+    if (!active || !isCarousel) return
+    if (skipNextStepScrollRef.current) {
+      skipNextStepScrollRef.current = false
+      return
+    }
     const el = carouselRef.current
     if (!el) return
     const maxScroll = el.scrollWidth - el.clientWidth
     const target = CAROUSEL_STEPS > 1 ? (maxScroll * carouselStep) / (CAROUSEL_STEPS - 1) : 0
+    programmaticScrollUntilRef.current = Date.now() + 500
     el.scrollTo({ left: target, behavior: 'smooth' })
-  }, [activeTab, moviesConnected, carouselStep])
+  }, [active, isCarousel, carouselStep])
+
+  useEffect(() => {
+    if (!active || !isCarousel) return
+    const el = carouselRef.current
+    if (!el) return
+
+    const onScroll = () => {
+      const maxScroll = el.scrollWidth - el.clientWidth
+      if (maxScroll <= 2) return
+      setCanScrollLeft(el.scrollLeft > 2)
+      setCanScrollRight(el.scrollLeft < maxScroll - 2)
+
+      if (Date.now() < programmaticScrollUntilRef.current) return
+      const nearestStep =
+        CAROUSEL_STEPS > 1
+          ? Math.max(
+              0,
+              Math.min(
+                CAROUSEL_STEPS - 1,
+                Math.round((el.scrollLeft / maxScroll) * (CAROUSEL_STEPS - 1)),
+              ),
+            )
+          : 0
+      setCarouselStep((prev) => {
+        if (prev === nearestStep) return prev
+        skipNextStepScrollRef.current = true
+        return nearestStep
+      })
+    }
+
+    const onUserScrollIntent = () => {
+      programmaticScrollUntilRef.current = 0
+    }
+
+    el.addEventListener('wheel', onUserScrollIntent, { passive: true })
+    el.addEventListener('touchstart', onUserScrollIntent, { passive: true })
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      el.removeEventListener('wheel', onUserScrollIntent)
+      el.removeEventListener('touchstart', onUserScrollIntent)
+      el.removeEventListener('scroll', onScroll)
+    }
+  }, [active, isCarousel])
+
+  const selectedTitle = selectedFilm?.title ?? null
+
+  useEffect(() => {
+    if (!selectedTitle) return
+    const carousel = carouselRef.current
+    if (!carousel) return
+
+    const updateCaret = () => {
+      const card = cardRefs.current.get(selectedTitle)
+      const container = listBlockRef.current
+      if (!card || !container) return
+      const cardRect = card.getBoundingClientRect()
+      const containerRect = container.getBoundingClientRect()
+      const rawX = cardRect.left + cardRect.width / 2 - containerRect.left
+      const nextCaretX = Math.max(28, Math.min(containerRect.width - 28, rawX))
+      setSelectedFilm((prev) =>
+        prev && prev.title === selectedTitle && Math.abs((prev.caretX ?? 0) - nextCaretX) > 0.5
+          ? { ...prev, caretX: nextCaretX }
+          : prev,
+      )
+    }
+
+    carousel.addEventListener('scroll', updateCaret, { passive: true })
+    window.addEventListener('resize', updateCaret)
+    return () => {
+      carousel.removeEventListener('scroll', updateCaret)
+      window.removeEventListener('resize', updateCaret)
+    }
+  }, [selectedTitle])
+
+  const reviewTitleId = `film-review-title-${list.id}`
+
+  return (
+    <div
+      ref={listBlockRef}
+      className="lb-list-block"
+      onMouseEnter={() => setCarouselPaused(true)}
+      onMouseLeave={() => setCarouselPaused(false)}
+    >
+      {list.link ? (
+        <a href={list.link} target="_blank" rel="noreferrer" className="lb-list-title">
+          {list.title} ↗
+        </a>
+      ) : (
+        <h3 className="lb-list-title">{list.title}</h3>
+      )}
+      <div className="lb-carousel" ref={carouselRef}>
+        {list.items.map((film) => {
+          const poster = film.poster ?? undefined
+          const review = film.review ?? null
+
+          return (
+            <button
+              key={film.link}
+              ref={(el) => {
+                if (el) {
+                  cardRefs.current.set(film.title, el)
+                } else {
+                  cardRefs.current.delete(film.title)
+                }
+              }}
+              type="button"
+              className={`lb-carousel-card ${selectedFilm?.title === film.title ? 'is-selected' : ''}`}
+              aria-expanded={selectedFilm?.title === film.title}
+              onClick={(e) => {
+                const isDeselecting = selectedFilm?.title === film.title
+                const cardEl = e.currentTarget
+                const carousel = carouselRef.current
+                const containerRect = listBlockRef.current?.getBoundingClientRect()
+                const cardRect = cardEl.getBoundingClientRect()
+
+                let targetScrollLeft = carousel?.scrollLeft ?? 0
+
+                if (!isDeselecting && carousel && isCarousel) {
+                  const carouselRect = carousel.getBoundingClientRect()
+                  const cardLeft = cardRect.left - carouselRect.left + carousel.scrollLeft
+                  const cardWidth = cardRect.width
+                  const cardRight = cardLeft + cardWidth
+                  const viewLeft = carousel.scrollLeft
+                  const viewRight = viewLeft + carousel.clientWidth
+                  const isClippedLeft = cardLeft < viewLeft + 2
+                  const isClippedRight = cardRight > viewRight - 2
+
+                  if (isClippedLeft || isClippedRight) {
+                    const maxScroll = Math.max(0, carousel.scrollWidth - carousel.clientWidth)
+                    let bestStep: number | null = null
+                    let bestDistance = Infinity
+
+                    for (let step = 0; step < CAROUSEL_STEPS; step++) {
+                      const stepLeft =
+                        CAROUSEL_STEPS > 1 ? (maxScroll * step) / (CAROUSEL_STEPS - 1) : 0
+                      if (
+                        cardLeft >= stepLeft - 2 &&
+                        cardRight <= stepLeft + carousel.clientWidth + 2
+                      ) {
+                        const dist = Math.abs(step - carouselStep)
+                        if (dist < bestDistance) {
+                          bestDistance = dist
+                          bestStep = step
+                        }
+                      }
+                    }
+
+                    if (bestStep !== null) {
+                      targetScrollLeft =
+                        CAROUSEL_STEPS > 1 ? (maxScroll * bestStep) / (CAROUSEL_STEPS - 1) : 0
+                      if (bestStep !== carouselStep) {
+                        setCarouselStep(bestStep)
+                      } else {
+                        carousel.scrollTo({
+                          left: targetScrollLeft,
+                          behavior: 'smooth',
+                        })
+                      }
+                    } else {
+                      targetScrollLeft = Math.max(
+                        0,
+                        Math.min(maxScroll, cardLeft - (carousel.clientWidth - cardWidth) / 2),
+                      )
+                      carousel.scrollTo({
+                        left: targetScrollLeft,
+                        behavior: 'smooth',
+                      })
+                      const nearestStep =
+                        maxScroll > 0 && CAROUSEL_STEPS > 1
+                          ? Math.round((targetScrollLeft / maxScroll) * (CAROUSEL_STEPS - 1))
+                          : 0
+                      if (nearestStep !== carouselStep) {
+                        skipNextStepScrollRef.current = true
+                        setCarouselStep(nearestStep)
+                      }
+                    }
+                  }
+                }
+
+                let caretX = 74
+                if (containerRect) {
+                  const scrollDelta = targetScrollLeft - (carousel?.scrollLeft ?? 0)
+                  const rawX = cardRect.left - scrollDelta + cardRect.width / 2 - containerRect.left
+                  caretX = Math.max(28, Math.min(containerRect.width - 28, rawX))
+                }
+                setSelectedFilm((prev) =>
+                  prev?.title === film.title
+                    ? null
+                    : {
+                        title: film.title,
+                        subtitle: film.subtitle,
+                        link: film.link,
+                        poster,
+                        year: film.year,
+                        rating: film.rating,
+                        liked: film.liked,
+                        watchedDate: film.watchedDate,
+                        review,
+                        tracks: film.tracks,
+                        caretX,
+                      },
+                )
+              }}
+            >
+              {poster ? (
+                <img
+                  src={poster}
+                  alt={`${film.title} cover`}
+                  className={`lb-carousel-poster ${square ? 'is-square' : ''}`}
+                  loading="lazy"
+                />
+              ) : (
+                <div className={`lb-carousel-poster lb-carousel-fallback ${square ? 'is-square' : ''}`}>
+                  {film.title}
+                </div>
+              )}
+              <span className="lb-carousel-caption">{film.title}</span>
+              {film.subtitle && <span className="lb-carousel-subcaption">{film.subtitle}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className={`film-review-collapse ${selectedFilm ? 'is-open' : ''}`}>
+        <div className="film-review-collapse-inner">
+          {displayedFilm && (
+            <div
+              className="film-review-box"
+              role="region"
+              aria-labelledby={reviewTitleId}
+              style={{ '--caret-x': `${displayedFilm.caretX ?? 74}px` } as CSSProperties}
+            >
+              <button
+                type="button"
+                className="film-review-close"
+                aria-label="Close review"
+                onClick={() => setSelectedFilm(null)}
+              >
+                ×
+              </button>
+
+              {displayedFilm.tracks && displayedFilm.tracks.length > 0 ? (
+                <div key={displayedFilm.title} className="playlist-drawer-content">
+                  <div className="playlist-drawer-header film-stagger-1">
+                    <div className="playlist-drawer-title-group">
+                      <h3 id={reviewTitleId} className="film-review-title">
+                        {displayedFilm.title}
+                      </h3>
+                      <span className="film-review-year">
+                        {displayedFilm.tracks.length} {displayedFilm.tracks.length === 1 ? 'song' : 'songs'}
+                      </span>
+                    </div>
+                    <a
+                      href={displayedFilm.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="playlist-open-link"
+                    >
+                      Open in {sourceLabel} ↗
+                    </a>
+                  </div>
+
+                  {displayedFilm.review && (
+                    <p className="playlist-drawer-desc film-stagger-2">{displayedFilm.review}</p>
+                  )}
+
+                  <ol className="artist-songs-list playlist-tracks-scroll film-stagger-2">
+                    {displayedFilm.tracks.map((tr, idx) => {
+                      const trackKey = `${displayedFilm.title}-${tr.title}-${idx}`
+                      const isPlaying = preview.playingKey === trackKey
+                      const isLoading = preview.loadingKey === trackKey
+                      return (
+                        <li
+                          key={trackKey}
+                          className={`artist-song-item ${isPlaying ? 'is-playing' : ''}`}
+                        >
+                          <div className="artist-song-row playlist-song-row">
+                            <span className="artist-song-rank">{idx + 1}</span>
+                            <button
+                              type="button"
+                              className="artist-song-play playlist-song-play"
+                              aria-label={isPlaying ? `Pause ${tr.title}` : `Preview ${tr.title}`}
+                              disabled={isLoading}
+                              onClick={() =>
+                                void preview.toggle(trackKey, tr.title, tr.artist, tr.previewUrl, tr.link)
+                              }
+                            >
+                              {tr.cover && (
+                                <img
+                                  src={tr.cover}
+                                  alt={`${tr.title} cover`}
+                                  className="artist-song-cover playlist-song-cover"
+                                  loading="lazy"
+                                />
+                              )}
+                              <span className="artist-song-play-overlay" aria-hidden="true">
+                                {isPlaying ? (
+                                  <svg viewBox="0 0 24 24" fill="currentColor">
+                                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                                    <rect x="14" y="5" width="4" height="14" rx="1" />
+                                  </svg>
+                                ) : (
+                                  <svg viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M8 5.14v14l11-7-11-7z" />
+                                  </svg>
+                                )}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="artist-song-meta artist-song-meta-btn"
+                              disabled={isLoading}
+                              onClick={() =>
+                                void preview.toggle(trackKey, tr.title, tr.artist, tr.previewUrl, tr.link)
+                              }
+                            >
+                              <span className="artist-song-title">{tr.title}</span>
+                              <span className="artist-song-album">{tr.artist}</span>
+                            </button>
+
+                            <a
+                              href={tr.link}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="artist-song-ext"
+                              aria-label={`Open ${tr.title} on Spotify`}
+                              title="Open on Spotify"
+                            >
+                              ↗
+                            </a>
+                          </div>
+                          {isPlaying && (
+                            <div className="artist-song-progress" aria-hidden="true">
+                              <div
+                                className="artist-song-progress-fill"
+                                style={{ transform: `scaleX(${preview.progress})` }}
+                              />
+                            </div>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </div>
+              ) : (
+                <div key={displayedFilm.title} className="film-review-content">
+                  <div className="film-review-left">
+                    <div className="film-review-header film-stagger-1">
+                      <h3 id={reviewTitleId} className="film-review-title">
+                        {displayedFilm.title}
+                      </h3>
+                      {displayedFilm.year && (
+                        <span className="film-review-year">{displayedFilm.year}</span>
+                      )}
+                    </div>
+
+                    {(displayedFilm.subtitle ||
+                      displayedFilm.rating != null ||
+                      displayedFilm.liked ||
+                      displayedFilm.watchedDate) && (
+                      <div className="film-review-meta film-stagger-2">
+                        {displayedFilm.subtitle && <span>{displayedFilm.subtitle}</span>}
+                        {displayedFilm.rating != null && (
+                          <span className="lb-stars">{formatStars(displayedFilm.rating)}</span>
+                        )}
+                        {displayedFilm.liked && <span className="lb-like">♥</span>}
+                        {displayedFilm.watchedDate && (
+                          <span>Watched {formatDate(displayedFilm.watchedDate)}</span>
+                        )}
+                      </div>
+                    )}
+
+                    {displayedFilm.review ? (
+                      <p className="film-review-text film-stagger-3">{displayedFilm.review}</p>
+                    ) : (
+                      !displayedFilm.subtitle && (
+                        <p className="film-review-empty film-stagger-3">No review written yet.</p>
+                      )
+                    )}
+
+                    {sourceLabel && (
+                      <a
+                        href={displayedFilm.link}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="film-review-link film-stagger-4"
+                      >
+                        View on {sourceLabel} ↗
+                      </a>
+                    )}
+                  </div>
+
+                  {displayedFilm.poster && (
+                    <div className="film-review-right">
+                      <div className="film-review-poster-wrap">
+                        <img
+                          src={displayedFilm.poster}
+                          alt={`${displayedFilm.title} cover`}
+                          className={`film-review-poster ${square ? 'is-square' : ''}`}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {isCarousel && (
+        <div
+          className={`lb-notches ${selectedFilm ? 'is-hidden' : ''}`}
+          aria-hidden={Boolean(selectedFilm)}
+        >
+          <button
+            type="button"
+            tabIndex={selectedFilm ? -1 : 0}
+            className={`lb-carousel-arrow is-left ${canScrollLeft ? '' : 'is-disabled'}`}
+            aria-label={`Scroll ${list.title} left`}
+            disabled={!canScrollLeft}
+            onClick={() => setCarouselStep((prev) => Math.max(0, prev - 1))}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+
+          <div className="lb-notches-group" role="tablist" aria-label="Carousel pages">
+            {Array.from({ length: CAROUSEL_STEPS }).map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                tabIndex={selectedFilm ? -1 : 0}
+                className={`lb-notch ${carouselStep === idx ? 'is-active' : ''} ${carouselPaused || selectedFilm ? 'is-paused' : ''}`}
+                aria-label={`Slide ${idx + 1} of ${CAROUSEL_STEPS}`}
+                aria-current={carouselStep === idx ? 'true' : undefined}
+                onClick={() => setCarouselStep(idx)}
+              />
+            ))}
+          </div>
+
+          <button
+            type="button"
+            tabIndex={selectedFilm ? -1 : 0}
+            className={`lb-carousel-arrow is-right ${canScrollRight ? '' : 'is-disabled'}`}
+            aria-label={`Scroll ${list.title} right`}
+            disabled={!canScrollRight}
+            onClick={() => setCarouselStep((prev) => Math.min(CAROUSEL_STEPS - 1, prev + 1))}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+type TopArtist = (typeof topArtistsData)[number]
+
+function TopArtistsSection() {
+  const [selectedArtist, setSelectedArtist] = useState<(TopArtist & { caretX: number }) | null>(null)
+  const [displayedArtist, setDisplayedArtist] = useState<(TopArtist & { caretX: number }) | null>(null)
+  const [playingUrl, setPlayingUrl] = useState<string | null>(null)
+  const [progress, setProgress] = useState(0)
+  const sectionRef = useRef<HTMLDivElement>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  const stopPreview = () => {
+    const audio = audioRef.current
+    if (audio) {
+      audio.pause()
+      audio.currentTime = 0
+    }
+    setPlayingUrl(null)
+    setProgress(0)
+  }
+
+  const togglePreview = (previewUrl: string | null | undefined) => {
+    if (!previewUrl) return
+    let audio = audioRef.current
+    if (!audio) {
+      audio = new Audio()
+      audio.volume = 0.7
+      audio.addEventListener('timeupdate', () => {
+        if (audio && audio.duration > 0) {
+          setProgress(audio.currentTime / audio.duration)
+        }
+      })
+      audio.addEventListener('ended', () => {
+        setPlayingUrl(null)
+        setProgress(0)
+      })
+      audioRef.current = audio
+    }
+
+    if (playingUrl === previewUrl && !audio.paused) {
+      stopPreview()
+      return
+    }
+
+    audio.src = previewUrl
+    setProgress(0)
+    setPlayingUrl(previewUrl)
+    void audio.play().catch(() => {
+      setPlayingUrl(null)
+      setProgress(0)
+    })
+  }
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current.src = ''
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (selectedArtist) {
+      setDisplayedArtist(selectedArtist)
+      return
+    }
+    stopPreview()
+    const timeout = window.setTimeout(() => setDisplayedArtist(null), 280)
+    return () => window.clearTimeout(timeout)
+  }, [selectedArtist])
+
+  useEffect(() => {
+    if (!selectedArtist) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedArtist(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedArtist])
+
+  return (
+    <div ref={sectionRef} className="lb-subsection">
+      <h3 className="lb-list-title">My Top Artists</h3>
+      <div className="music-artists-grid">
+        {topArtistsData.map((artist) => {
+          const isSelected = selectedArtist?.name === artist.name
+          return (
+            <button
+              key={artist.name}
+              type="button"
+              className={`music-artist-card ${isSelected ? 'is-selected' : ''}`}
+              aria-expanded={isSelected}
+              onClick={(e) => {
+                if (isSelected) {
+                  setSelectedArtist(null)
+                  return
+                }
+                const cardRect = e.currentTarget.getBoundingClientRect()
+                const containerRect = sectionRef.current?.getBoundingClientRect()
+                let caretX = 100
+                if (containerRect) {
+                  const rawX = cardRect.left + cardRect.width / 2 - containerRect.left
+                  caretX = Math.max(28, Math.min(containerRect.width - 28, rawX))
+                }
+                setSelectedArtist({ ...artist, caretX })
+              }}
+            >
+              <img
+                src={artist.image}
+                alt={artist.name}
+                className="music-artist-cover"
+                loading="lazy"
+              />
+              <span className="music-artist-name">{artist.name}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className={`film-review-collapse ${selectedArtist ? 'is-open' : ''}`}>
+        <div className="film-review-collapse-inner">
+          {displayedArtist && (
+            <div
+              className="film-review-box artist-songs-box"
+              role="region"
+              aria-labelledby="artist-songs-title"
+              style={{ '--caret-x': `${displayedArtist.caretX}px` } as CSSProperties}
+            >
+              <button
+                type="button"
+                className="film-review-close"
+                aria-label="Close top songs"
+                onClick={() => setSelectedArtist(null)}
+              >
+                ×
+              </button>
+
+              <div key={displayedArtist.name} className="artist-songs-content">
+                <div className="film-review-header film-stagger-1">
+                  <h4 id="artist-songs-title" className="film-review-title">
+                    My top 5 favorite songs from {displayedArtist.name}
+                  </h4>
+                </div>
+
+                <ol className="artist-songs-list film-stagger-2">
+                  {displayedArtist.songs.slice(0, 5).map((song, idx) => {
+                    const isPlaying = Boolean(song.previewUrl && playingUrl === song.previewUrl)
+                    const hasPreview = Boolean(song.previewUrl)
+                    return (
+                      <li
+                        key={`${song.title}-${idx}`}
+                        className={`artist-song-item ${isPlaying ? 'is-playing' : ''}`}
+                      >
+                        <div className="artist-song-row">
+                          <span className="artist-song-rank">{idx + 1}</span>
+                          {hasPreview ? (
+                            <button
+                              type="button"
+                              className="artist-song-play"
+                              aria-label={isPlaying ? `Pause ${song.title}` : `Preview ${song.title}`}
+                              onClick={() => togglePreview(song.previewUrl)}
+                            >
+                              <img
+                                src={song.cover}
+                                alt={`${song.album} cover`}
+                                className="artist-song-cover"
+                                loading="lazy"
+                              />
+                              <span className="artist-song-play-overlay" aria-hidden="true">
+                                {isPlaying ? (
+                                  <svg viewBox="0 0 24 24" fill="currentColor">
+                                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                                    <rect x="14" y="5" width="4" height="14" rx="1" />
+                                  </svg>
+                                ) : (
+                                  <svg viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M8 5.14v14l11-7-11-7z" />
+                                  </svg>
+                                )}
+                              </span>
+                            </button>
+                          ) : (
+                            <img
+                              src={song.cover}
+                              alt={`${song.album} cover`}
+                              className="artist-song-cover"
+                              loading="lazy"
+                            />
+                          )}
+
+                          {hasPreview ? (
+                            <button
+                              type="button"
+                              className="artist-song-meta artist-song-meta-btn"
+                              onClick={() => togglePreview(song.previewUrl)}
+                            >
+                              <span className="artist-song-title">{song.title}</span>
+                              <span className="artist-song-album">{song.album}</span>
+                            </button>
+                          ) : (
+                            <a
+                              href={song.link}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="artist-song-meta artist-song-meta-link"
+                            >
+                              <span className="artist-song-title">{song.title}</span>
+                              <span className="artist-song-album">{song.album}</span>
+                            </a>
+                          )}
+
+                          <a
+                            href={song.link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="artist-song-ext"
+                            aria-label={`Open ${song.title} on Spotify`}
+                            title="Open on Spotify"
+                          >
+                            ↗
+                          </a>
+                        </div>
+                        {isPlaying && (
+                          <div className="artist-song-progress" aria-hidden="true">
+                            <div
+                              className="artist-song-progress-fill"
+                              style={{ transform: `scaleX(${progress})` }}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ol>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const MEDIA_CATEGORIES: MediaCategory[] = ['movies', 'shows', 'games', 'music', 'books']
+
+const MEDIA_LABELS: Record<MediaCategory, string> = {
+  movies: 'Movies',
+  shows: 'Shows',
+  games: 'Video Games',
+  music: 'Music',
+  books: 'Books',
+}
+
+type NowPlayingTrack = {
+  isPlaying: boolean
+  title?: string
+  artist?: string
+  album?: string
+  cover?: string | null
+  link?: string
+}
+
+type StickyNoteColor = 'yellow' | 'pink' | 'blue' | 'green' | 'lavender'
+
+type StickyNoteSide = 'left' | 'right'
+
+type StickyStroke = {
+  color: string
+  points: [number, number][]
+}
+
+type StickyNote = {
+  id: string
+  text: string
+  author: string
+  color: StickyNoteColor
+  side?: StickyNoteSide
+  x: number
+  y: number
+  rotate: number
+  strokes?: StickyStroke[]
+  createdAt: string
+}
+
+const STICKY_INK_COLORS = [
+  { hex: '#1c1917', label: 'Black ink' },
+  { hex: '#dc2626', label: 'Red ink' },
+  { hex: '#2563eb', label: 'Blue ink' },
+  { hex: '#15803d', label: 'Green ink' },
+]
+
+function strokeToPath(points: [number, number][]) {
+  if (points.length === 0) return ''
+  return points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ')
+}
+
+const STICKY_COLORS: { id: StickyNoteColor; label: string }[] = [
+  { id: 'yellow', label: 'Yellow' },
+  { id: 'pink', label: 'Pink' },
+  { id: 'blue', label: 'Blue' },
+  { id: 'green', label: 'Green' },
+  { id: 'lavender', label: 'Lavender' },
+]
+
+const WELCOME_HINT_NOTE: StickyNote = {
+  id: 'welcome-note',
+  text: 'add your own sticky note up there & drag it anywhere!',
+  author: 'zain',
+  color: 'yellow',
+  side: 'left',
+  x: 14,
+  y: 15,
+  rotate: -3,
+  createdAt: '',
+}
+
+const STICKY_ADDED_STORAGE_KEY = 'zain-site-added-sticky'
+
+function StickyNotesBoard() {
+  const [notes, setNotes] = useState<StickyNote[]>(initialStickyNotes as StickyNote[])
+  const [hasAddedNote, setHasAddedNote] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(STICKY_ADDED_STORAGE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [composerMode, setComposerMode] = useState<'write' | 'draw'>('write')
+  const [text, setText] = useState('')
+  const [author, setAuthor] = useState('')
+  const [color, setColor] = useState<StickyNoteColor>('yellow')
+  const [inkColor, setInkColor] = useState('#1c1917')
+  const [strokes, setStrokes] = useState<StickyStroke[]>([])
+  const [submitting, setSubmitting] = useState(false)
+  const drawSvgRef = useRef<SVGSVGElement>(null)
+  const isDrawingRef = useRef(false)
+  const [topId, setTopId] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<{ id: string; px: number; py: number } | null>(null)
+  const dragRef = useRef<{
+    id: string
+    grabOffsetX: number
+    grabOffsetY: number
+    startClientX: number
+    startClientY: number
+    moved: boolean
+    px: number
+    py: number
+  } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/notes')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { notes?: StickyNote[] } | null) => {
+        if (!cancelled && Array.isArray(data?.notes)) {
+          setNotes(data.notes)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const getDrawPoint = (e: React.PointerEvent<SVGSVGElement>): [number, number] | null => {
+    const svg = drawSvgRef.current
+    if (!svg) return null
+    const rect = svg.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    const x = Math.round(Math.max(0, Math.min(200, ((e.clientX - rect.left) / rect.width) * 200)) * 10) / 10
+    const y = Math.round(Math.max(0, Math.min(140, ((e.clientY - rect.top) / rect.height) * 140)) * 10) / 10
+    return [x, y]
+  }
+
+  const handleDrawDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pt = getDrawPoint(e)
+    if (!pt) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    isDrawingRef.current = true
+    setStrokes((prev) => [...prev.slice(-59), { color: inkColor, points: [pt, [pt[0] + 0.1, pt[1] + 0.1]] }])
+  }
+
+  const handleDrawMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!isDrawingRef.current) return
+    const pt = getDrawPoint(e)
+    if (!pt) return
+    setStrokes((prev) => {
+      if (prev.length === 0) return prev
+      const last = prev[prev.length - 1]
+      const prevPt = last.points[last.points.length - 1]
+      if (prevPt && Math.hypot(pt[0] - prevPt[0], pt[1] - prevPt[1]) < 1.8) return prev
+      if (last.points.length >= 120) return prev
+      const updated = { ...last, points: [...last.points, pt] }
+      return [...prev.slice(0, -1), updated]
+    })
+  }
+
+  const handleDrawUp = () => {
+    isDrawingRef.current = false
+  }
+
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = text.trim()
+    if ((!trimmed && strokes.length === 0) || submitting) return
+
+    setSubmitting(true)
+    const leftCount = notes.filter((n) => (n.side ?? 'left') === 'left').length
+    const rightCount = notes.length - leftCount
+    const side: StickyNoteSide = leftCount <= rightCount ? 'left' : 'right'
+    const x = Math.round(10 + Math.random() * 34)
+    const y = Math.round(16 + Math.random() * 52)
+    const rotate = Number(((Math.random() - 0.5) * 8).toFixed(1))
+
+    try {
+      const res = await fetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: trimmed,
+          author: author.trim(),
+          color,
+          side,
+          x,
+          y,
+          rotate,
+          strokes,
+        }),
+      })
+      if (res.ok) {
+        const data = (await res.json()) as { note?: StickyNote; notes?: StickyNote[] }
+        if (Array.isArray(data.notes)) {
+          setNotes(data.notes)
+        }
+        if (data.note) setTopId(data.note.id)
+        setHasAddedNote(true)
+        try {
+          window.localStorage.setItem(STICKY_ADDED_STORAGE_KEY, '1')
+        } catch {
+          // ignore storage errors
+        }
+        setText('')
+        setAuthor('')
+        setStrokes([])
+        setComposerOpen(false)
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, note: StickyNote) => {
+    const noteRect = e.currentTarget.getBoundingClientRect()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setTopId(note.id)
+    setDragging({ id: note.id, px: noteRect.left, py: noteRect.top })
+    dragRef.current = {
+      id: note.id,
+      grabOffsetX: e.clientX - noteRect.left,
+      grabOffsetY: e.clientY - noteRect.top,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      moved: false,
+      px: noteRect.left,
+      py: noteRect.top,
+    }
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag) return
+
+    if (
+      Math.abs(e.clientX - drag.startClientX) > 2 ||
+      Math.abs(e.clientY - drag.startClientY) > 2
+    ) {
+      drag.moved = true
+    }
+
+    const px = e.clientX - drag.grabOffsetX
+    const py = e.clientY - drag.grabOffsetY
+    drag.px = px
+    drag.py = py
+    setDragging({ id: drag.id, px, py })
+  }
+
+  const handlePointerUp = () => {
+    const drag = dragRef.current
+    dragRef.current = null
+    setDragging(null)
+    if (!drag || !drag.moved) return
+    if (drag.id === WELCOME_HINT_NOTE.id) return
+
+    const noteW = 152
+    const noteH = 130
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const marginWidth = Math.max(160, (vw - 704) / 2)
+    const noteCenterX = drag.px + noteW / 2
+    const targetSide: StickyNoteSide = noteCenterX > vw / 2 ? 'right' : 'left'
+    const wallLeft = targetSide === 'right' ? vw - marginWidth : 0
+
+    const maxX = Math.max(4, ((marginWidth - noteW - 8) / marginWidth) * 100)
+    const maxY = Math.max(10, ((vh - noteH - 12) / vh) * 100)
+    const nextX = Math.max(2, Math.min(maxX, ((drag.px - wallLeft) / marginWidth) * 100))
+    const nextY = Math.max(8, Math.min(maxY, (drag.py / vh) * 100))
+
+    setNotes((prev) =>
+      prev.map((n) => (n.id === drag.id ? { ...n, side: targetSide, x: nextX, y: nextY } : n)),
+    )
+
+    void fetch('/api/notes', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: drag.id,
+        side: targetSide,
+        x: Number(nextX.toFixed(2)),
+        y: Number(nextY.toFixed(2)),
+      }),
+    }).catch(() => {})
+  }
+
+  const visibleNotes = hasAddedNote ? notes : [WELCOME_HINT_NOTE, ...notes]
+
+  return (
+    <>
+      <button
+        type="button"
+        className={`sticky-toggle-btn ${composerOpen ? 'is-open' : ''}`}
+        aria-expanded={composerOpen}
+        onClick={() => setComposerOpen((v) => !v)}
+      >
+        {composerOpen ? '× Close' : '+ Sticky Note'}
+      </button>
+
+      {composerOpen && (
+        <div className="sticky-composer-wrap" role="dialog" aria-label="Add a sticky note">
+          <form className={`sticky-composer sticky-color--${color}`} onSubmit={(e) => void handleAddNote(e)}>
+            <div className="sticky-mode-bar">
+              <div className="sticky-mode-tabs" role="tablist" aria-label="Sticky note mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={composerMode === 'write'}
+                  className={`sticky-mode-btn ${composerMode === 'write' ? 'is-active' : ''}`}
+                  onClick={() => setComposerMode('write')}
+                >
+                  Write
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={composerMode === 'draw'}
+                  className={`sticky-mode-btn ${composerMode === 'draw' ? 'is-active' : ''}`}
+                  onClick={() => setComposerMode('draw')}
+                >
+                  Draw
+                </button>
+              </div>
+              {composerMode === 'draw' && strokes.length > 0 && (
+                <button
+                  type="button"
+                  className="sticky-clear-btn"
+                  onClick={() => setStrokes([])}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {composerMode === 'write' ? (
+              <textarea
+                className="sticky-composer-input"
+                placeholder="leave a note..."
+                maxLength={140}
+                rows={3}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    void handleAddNote(e)
+                  }
+                }}
+                autoFocus
+              />
+            ) : (
+              <div className="sticky-draw-area">
+                <svg
+                  ref={drawSvgRef}
+                  viewBox="0 0 200 140"
+                  className="sticky-draw-canvas"
+                  onPointerDown={handleDrawDown}
+                  onPointerMove={handleDrawMove}
+                  onPointerUp={handleDrawUp}
+                  onPointerCancel={handleDrawUp}
+                >
+                  {strokes.map((s, idx) => (
+                    <path
+                      key={idx}
+                      d={strokeToPath(s.points)}
+                      stroke={s.color}
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                  ))}
+                </svg>
+                {strokes.length === 0 && (
+                  <span className="sticky-draw-hint" aria-hidden="true">
+                    doodle here...
+                  </span>
+                )}
+                <div className="sticky-ink-row" role="radiogroup" aria-label="Pen color">
+                  {STICKY_INK_COLORS.map((ink) => (
+                    <button
+                      key={ink.hex}
+                      type="button"
+                      role="radio"
+                      aria-checked={inkColor === ink.hex}
+                      aria-label={ink.label}
+                      className={`sticky-ink-dot ${inkColor === ink.hex ? 'is-selected' : ''}`}
+                      style={{ backgroundColor: ink.hex }}
+                      onClick={() => setInkColor(ink.hex)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <input
+              type="text"
+              className="sticky-composer-author"
+              placeholder="– your name (optional)"
+              maxLength={24}
+              value={author}
+              onChange={(e) => setAuthor(e.target.value)}
+            />
+            <div className="sticky-composer-footer">
+              <div className="sticky-color-swatches" role="radiogroup" aria-label="Sticky note color">
+                {STICKY_COLORS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={color === c.id}
+                    aria-label={c.label}
+                    className={`sticky-swatch sticky-color--${c.id} ${color === c.id ? 'is-selected' : ''}`}
+                    onClick={() => setColor(c.id)}
+                  />
+                ))}
+              </div>
+              <button
+                type="submit"
+                className="sticky-submit-btn"
+                disabled={(!text.trim() && strokes.length === 0) || submitting}
+              >
+                Stick it
+              </button>
+            </div>
+          </form>
+
+          <div className="sticky-mobile-list" aria-label="Sticky notes">
+            {notes.map((note) => (
+              <div
+                key={note.id}
+                className={`sticky-note sticky-note--compact sticky-color--${note.color}`}
+              >
+                {note.strokes && note.strokes.length > 0 && (
+                  <svg viewBox="0 0 200 140" className="sticky-note-drawing" aria-label="Doodle">
+                    {note.strokes.map((s, idx) => (
+                      <path
+                        key={idx}
+                        d={strokeToPath(s.points)}
+                        stroke={s.color}
+                        strokeWidth="3.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    ))}
+                  </svg>
+                )}
+                {note.text && <p className="sticky-note-text">{note.text}</p>}
+                {note.author && <span className="sticky-note-author">– {note.author}</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="sticky-wall" aria-label="Sticky notes wall">
+        {visibleNotes.map((note) => {
+          const side: StickyNoteSide = note.side ?? 'left'
+          const isDragging = dragging?.id === note.id
+          const isTop = topId === note.id
+          const isWelcome = note.id === WELCOME_HINT_NOTE.id
+          const leftExpr = isDragging
+            ? `${dragging.px}px`
+            : isWelcome
+              ? '1.8rem'
+              : side === 'right'
+                ? `calc(50vw + 22rem + (100vw - 44rem) / 2 * ${note.x / 100})`
+                : `calc((100vw - 44rem) / 2 * ${note.x / 100})`
+          const topExpr = isDragging ? `${dragging.py}px` : isWelcome ? '4.4rem' : `${note.y}%`
+          const showHintArrow = note.id === 'welcome-note'
+          return (
+            <div
+              key={note.id}
+              className={`sticky-note sticky-color--${note.color} ${isDragging ? 'is-dragging' : ''} ${isTop ? 'is-top' : ''}`}
+              style={
+                {
+                  left: leftExpr,
+                  top: topExpr,
+                  '--note-rot': `${note.rotate}deg`,
+                } as CSSProperties
+              }
+              title="Drag anywhere on the left or right side"
+              onPointerDown={(e) => handlePointerDown(e, note)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+            >
+              {showHintArrow && (
+                <svg
+                  className="sticky-hint-arrow"
+                  viewBox="0 0 36 32"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M24 28 Q16 20 14 5"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray="3 4.5"
+                  />
+                  <path
+                    d="M8.5 11.5 L14 4.5 L20 11"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+              {note.strokes && note.strokes.length > 0 && (
+                <svg viewBox="0 0 200 140" className="sticky-note-drawing" aria-label="Doodle">
+                  {note.strokes.map((s, idx) => (
+                    <path
+                      key={idx}
+                      d={strokeToPath(s.points)}
+                      stroke={s.color}
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                  ))}
+                </svg>
+              )}
+              {note.text && <p className="sticky-note-text">{note.text}</p>}
+              {note.author && <span className="sticky-note-author">– {note.author}</span>}
+            </div>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function NowPlayingWidget() {
+  const [track, setTrack] = useState<NowPlayingTrack | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/spotify/now-playing')
+        if (!res.ok) return
+        const data = (await res.json()) as NowPlayingTrack
+        if (!cancelled) {
+          setTrack(data.isPlaying && data.title ? data : null)
+        }
+      } catch {
+        if (!cancelled) setTrack(null)
+      }
+    }
+
+    void poll()
+    const interval = window.setInterval(() => void poll(), 15000)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [])
+
+  if (!track) return null
+
+  return (
+    <a
+      href={track.link ?? 'https://open.spotify.com'}
+      target="_blank"
+      rel="noreferrer"
+      className="now-playing"
+      aria-label={`Currently listening to ${track.title} by ${track.artist} on Spotify`}
+    >
+      <div className="now-playing-header">
+        <span className="now-playing-bars" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+        <span className="now-playing-label">I&apos;m currently listening to</span>
+      </div>
+      <div className="now-playing-body">
+        {track.cover && (
+          <img src={track.cover} alt={`${track.album || track.title} cover`} className="now-playing-cover" />
+        )}
+        <div className="now-playing-info">
+          <span className="now-playing-title">{track.title}</span>
+          {track.artist && <span className="now-playing-artist">{track.artist}</span>}
+        </div>
+      </div>
+    </a>
+  )
+}
+
+function App() {
+  const [activeTab, setActiveTab] = useState<TabId>('about')
+  const [mediaCategory, setMediaCategory] = useState<MediaCategory>('movies')
+  const [highFiveCount, setHighFiveCount] = useState(0)
+  const [handHovered, setHandHovered] = useState(false)
+  const [isSlapping, setIsSlapping] = useState(false)
+  const [highFiveAngle, setHighFiveAngle] = useState({ rx: -28, ry: 0, rz: 0, tx: 0, ty: -3 })
+  const waveSvgRef = useRef<SVGSVGElement>(null)
+  const slapTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (slapTimerRef.current) window.clearTimeout(slapTimerRef.current)
+    }
+  }, [])
+
+  const triggerHighFive = (clientX: number, clientY: number) => {
+    const svg = waveSvgRef.current
+    if (svg) {
+      const rect = svg.getBoundingClientRect()
+      const nx = Math.max(-1, Math.min(1, (clientX - (rect.left + rect.width / 2)) / (rect.width / 2)))
+      const ny = Math.max(-1, Math.min(1, (clientY - (rect.top + rect.height / 2)) / (rect.height / 2)))
+      setHighFiveAngle({
+        rx: -28 - ny * 12,
+        ry: nx * 24,
+        rz: nx * 18,
+        tx: nx * 5,
+        ty: ny * 3 - 3,
+      })
+    }
+    setHighFiveCount((c) => c + 1)
+    setIsSlapping(true)
+    if (slapTimerRef.current) window.clearTimeout(slapTimerRef.current)
+    slapTimerRef.current = window.setTimeout(() => {
+      setIsSlapping(false)
+    }, 560)
+  }
+
+  const entryBySlug = new Map<string, LetterboxdEntry>()
+  for (const entry of letterboxdData.entries) {
+    const slug = getFilmSlug(entry.link)
+    if (slug && !entryBySlug.has(slug)) {
+      entryBySlug.set(slug, entry)
+    }
+  }
+
+  const allTimeList = letterboxdData.lists.find((list) => /all[- ]?time/i.test(list.title))
+  const featuredLists = letterboxdData.lists.filter((list) => list.id !== allTimeList?.id)
+
+  const renderMediaSection = (cat: MediaCategory) => {
+    if (cat === 'movies') {
+      return (
+        <div key={cat} className="media-section">
+          {featuredLists.map((list) => (
+            <MediaListBlock
+              key={list.id}
+              list={toMovieMediaList(list, entryBySlug)}
+              sourceLabel="Letterboxd"
+              active={activeTab === 'media' && mediaCategory === 'movies'}
+            />
+          ))}
+
+          {allTimeList && allTimeList.films.length > 0 ? (
+            <MediaListBlock
+              key={allTimeList.id}
+              list={toMovieMediaList(allTimeList, entryBySlug)}
+              sourceLabel="Letterboxd"
+              active={activeTab === 'media' && mediaCategory === 'movies'}
+            />
+          ) : (
+            <div className="lb-subsection">
+              <h3 className="lb-list-title">All-Time Favorites</h3>
+              <div className="lb-favorites-grid" aria-label="All-time favorite movies coming soon">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div key={idx} className="lb-favorite-placeholder">
+                    <span>Soon</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (cat === 'shows') {
+      return (
+        <div key={cat} className="media-section">
+          <MediaListBlock
+            list={showsData}
+            active={activeTab === 'media' && mediaCategory === 'shows'}
+          />
+        </div>
+      )
+    }
+
+    if (cat === 'games') {
+      return (
+        <div key={cat} className="media-section">
+          {backloggdData.lists.map((list) => (
+            <MediaListBlock
+              key={list.id}
+              list={list}
+              active={activeTab === 'media' && mediaCategory === 'games'}
+            />
+          ))}
+        </div>
+      )
+    }
+
+    if (cat === 'books') {
+      return (
+        <div key={cat} className="media-section">
+          <MediaListBlock
+            list={booksData}
+            active={activeTab === 'media' && mediaCategory === 'books'}
+          />
+        </div>
+      )
+    }
+
+    return (
+      <div key={cat} className="media-section">
+        <TopArtistsSection />
+
+        <MediaListBlock
+          list={playlistsData}
+          sourceLabel="Spotify"
+          square
+          active={activeTab === 'media' && mediaCategory === 'music'}
+        />
+      </div>
+    )
+  }
 
   return (
     <main className="page">
@@ -139,8 +1770,27 @@ function App() {
               </span>
             </div>
           </div>
-          <span className="hero-wave" aria-hidden="true">
-            <svg viewBox="0 0 48 48" className="wave-svg" fill="none">
+          <button
+            type="button"
+            className={`hero-wave ${handHovered ? 'is-hovered' : ''} ${isSlapping ? 'is-slapping' : ''}`}
+            aria-label="High five!"
+            style={
+              {
+                '--hf-rx': `${highFiveAngle.rx}deg`,
+                '--hf-ry': `${highFiveAngle.ry}deg`,
+                '--hf-rz': `${highFiveAngle.rz}deg`,
+                '--hf-tx': `${highFiveAngle.tx}px`,
+                '--hf-ty': `${highFiveAngle.ty}px`,
+              } as CSSProperties
+            }
+            onMouseEnter={(e) => {
+              setHandHovered(true)
+              triggerHighFive(e.clientX, e.clientY)
+            }}
+            onMouseLeave={() => setHandHovered(false)}
+            onClick={(e) => triggerHighFive(e.clientX, e.clientY)}
+          >
+            <svg ref={waveSvgRef} viewBox="0 0 48 48" className="wave-svg" fill="none" aria-hidden="true">
               <g className="wave-arc wave-arc-left" stroke="#60a5fa" strokeWidth="2.2" strokeLinecap="round">
                 <path d="M7.5 19.5a12 12 0 0 1 3-6.5" />
                 <path d="M4.2 18a16 16 0 0 1 3.8-8.2" opacity="0.6" />
@@ -149,7 +1799,17 @@ function App() {
                 <path d="M40.5 19.5a12 12 0 0 0-3-6.5" />
                 <path d="M43.8 18a16 16 0 0 0-3.8-8.2" opacity="0.6" />
               </g>
-              <g className="wave-hand">
+              {isSlapping && (
+                <g key={highFiveCount} transform="translate(24 20)" className="highfive-burst">
+                  <circle className="highfive-ring" cx="0" cy="0" r="12" stroke="#60a5fa" strokeWidth="2" />
+                  <line className="highfive-ray" x1="0" y1="-15" x2="0" y2="-21" stroke="#FFCA3A" strokeWidth="2.2" strokeLinecap="round" />
+                  <line className="highfive-ray" x1="13" y1="-10" x2="18" y2="-15" stroke="#60a5fa" strokeWidth="2.2" strokeLinecap="round" />
+                  <line className="highfive-ray" x1="16" y1="2" x2="22" y2="3" stroke="#FFCA3A" strokeWidth="2.2" strokeLinecap="round" />
+                  <line className="highfive-ray" x1="-13" y1="-10" x2="-18" y2="-15" stroke="#60a5fa" strokeWidth="2.2" strokeLinecap="round" />
+                  <line className="highfive-ray" x1="-16" y1="2" x2="-22" y2="3" stroke="#FFCA3A" strokeWidth="2.2" strokeLinecap="round" />
+                </g>
+              )}
+              <g key={isSlapping ? `slap-${highFiveCount}` : 'idle'} className="wave-hand">
                 {/* Thumb */}
                 <rect
                   x="9.2"
@@ -215,7 +1875,7 @@ function App() {
                 />
               </g>
             </svg>
-          </span>
+          </button>
         </div>
         <div className="hero-image-frame">
           <img
@@ -265,255 +1925,34 @@ function App() {
           ) : (
             <div role="tabpanel" id="panel-media" aria-labelledby="tab-media" className="media-panel">
               <div className="media-nav" role="tablist" aria-label="Media categories">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mediaCategory === 'movies'}
-                  className={`media-nav-item ${mediaCategory === 'movies' ? 'is-active' : ''}`}
-                  onClick={() => setMediaCategory('movies')}
-                >
-                  Movies
-                </button>
-                <span className="media-nav-sep" aria-hidden="true">/</span>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mediaCategory === 'games'}
-                  className={`media-nav-item ${mediaCategory === 'games' ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setMediaCategory('games')
-                    setSelectedFilm(null)
-                  }}
-                >
-                  Video Games
-                </button>
-                <span className="media-nav-sep" aria-hidden="true">/</span>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mediaCategory === 'music'}
-                  className={`media-nav-item ${mediaCategory === 'music' ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setMediaCategory('music')
-                    setSelectedFilm(null)
-                  }}
-                >
-                  Music
-                </button>
+                {MEDIA_CATEGORIES.map((cat, idx) => (
+                  <Fragment key={cat}>
+                    {idx > 0 && (
+                      <span className="media-nav-sep" aria-hidden="true">
+                        /
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mediaCategory === cat}
+                      className={`media-nav-item ${mediaCategory === cat ? 'is-active' : ''}`}
+                      onClick={() => setMediaCategory(cat)}
+                    >
+                      {MEDIA_LABELS[cat]}
+                    </button>
+                  </Fragment>
+                ))}
               </div>
 
-              {moviesConnected && (
-                <div key="movies" className="media-section">
-                  {letterboxdData.lists.map((list) => (
-                    <div
-                      key={list.id}
-                      ref={listBlockRef}
-                      className="lb-list-block"
-                      onMouseEnter={() => setCarouselPaused(true)}
-                      onMouseLeave={() => setCarouselPaused(false)}
-                    >
-                      <a href={list.link} target="_blank" rel="noreferrer" className="lb-list-title">
-                        {list.title} ↗
-                      </a>
-                      <div className="lb-carousel" ref={carouselRef}>
-                        {list.films.map((film) => {
-                          const slug = getFilmSlug(film.link)
-                          const matchedEntry = slug ? entryBySlug.get(slug) : undefined
-                          const poster =
-                            ('poster' in film && typeof film.poster === 'string' ? film.poster : undefined) ??
-                            matchedEntry?.poster ??
-                            undefined
-                          const review =
-                            (slug && CUSTOM_REVIEWS[slug]) || matchedEntry?.review || null
-
-                          return (
-                            <button
-                              key={film.link}
-                              type="button"
-                              className={`lb-carousel-card ${selectedFilm?.title === film.title ? 'is-selected' : ''}`}
-                              aria-expanded={selectedFilm?.title === film.title}
-                              onClick={(e) => {
-                                const cardRect = e.currentTarget.getBoundingClientRect()
-                                const containerRect = listBlockRef.current?.getBoundingClientRect()
-                                let caretX = 74
-                                if (containerRect) {
-                                  const rawX = cardRect.left + cardRect.width / 2 - containerRect.left
-                                  caretX = Math.max(28, Math.min(containerRect.width - 28, rawX))
-                                }
-                                setSelectedFilm((prev) =>
-                                  prev?.title === film.title
-                                    ? null
-                                    : {
-                                        title: film.title,
-                                        link: matchedEntry?.link ?? film.link,
-                                        poster,
-                                        year: matchedEntry?.filmYear,
-                                        rating: matchedEntry?.rating,
-                                        liked: matchedEntry?.liked,
-                                        watchedDate: matchedEntry?.watchedDate,
-                                        review,
-                                        caretX,
-                                      },
-                                )
-                              }}
-                            >
-                              {poster ? (
-                                <img
-                                  src={poster}
-                                  alt={`${film.title} poster`}
-                                  className="lb-carousel-poster"
-                                  loading="lazy"
-                                />
-                              ) : (
-                                <div className="lb-carousel-poster lb-carousel-fallback">
-                                  {film.title}
-                                </div>
-                              )}
-                              <span className="lb-carousel-caption">{film.title}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-
-                      <div className={`film-review-collapse ${selectedFilm ? 'is-open' : ''}`}>
-                        <div className="film-review-collapse-inner">
-                          {displayedFilm && (
-                            <div
-                              className="film-review-box"
-                              role="region"
-                              aria-labelledby="film-review-title"
-                              style={{ '--caret-x': `${displayedFilm.caretX ?? 74}px` } as CSSProperties}
-                            >
-                              <button
-                                type="button"
-                                className="film-review-close"
-                                aria-label="Close review"
-                                onClick={() => setSelectedFilm(null)}
-                              >
-                                ×
-                              </button>
-
-                              <div key={displayedFilm.title} className="film-review-content">
-                                <div className="film-review-left">
-                                  <div className="film-review-header film-stagger-1">
-                                    <h3 id="film-review-title" className="film-review-title">
-                                      {displayedFilm.title}
-                                    </h3>
-                                    {displayedFilm.year && (
-                                      <span className="film-review-year">{displayedFilm.year}</span>
-                                    )}
-                                  </div>
-
-                                  {(displayedFilm.rating != null ||
-                                    displayedFilm.liked ||
-                                    displayedFilm.watchedDate) && (
-                                    <div className="film-review-meta film-stagger-2">
-                                      {displayedFilm.rating != null && (
-                                        <span className="lb-stars">{formatStars(displayedFilm.rating)}</span>
-                                      )}
-                                      {displayedFilm.liked && <span className="lb-like">♥</span>}
-                                      {displayedFilm.watchedDate && (
-                                        <span>Watched {formatDate(displayedFilm.watchedDate)}</span>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {displayedFilm.review ? (
-                                    <p className="film-review-text film-stagger-3">{displayedFilm.review}</p>
-                                  ) : (
-                                    <p className="film-review-empty film-stagger-3">
-                                      No review written yet.
-                                    </p>
-                                  )}
-
-                                  <a
-                                    href={displayedFilm.link}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="film-review-link film-stagger-4"
-                                  >
-                                    View on Letterboxd ↗
-                                  </a>
-                                </div>
-
-                                {displayedFilm.poster && (
-                                  <div className="film-review-right">
-                                    <div className="film-review-poster-wrap">
-                                      <img
-                                        src={displayedFilm.poster}
-                                        alt={`${displayedFilm.title} poster`}
-                                        className="film-review-poster"
-                                      />
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="lb-notches" role="tablist" aria-label="Carousel pages">
-                        {Array.from({ length: CAROUSEL_STEPS }).map((_, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            className={`lb-notch ${carouselStep === idx ? 'is-active' : ''} ${carouselPaused || selectedFilm ? 'is-paused' : ''}`}
-                            aria-label={`Slide ${idx + 1} of ${CAROUSEL_STEPS}`}
-                            aria-current={carouselStep === idx ? 'true' : undefined}
-                            onClick={() => setCarouselStep(idx)}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-
-                  <div className="lb-subsection">
-                    <h3 className="lb-list-title">All-Time Favorites</h3>
-                    <div className="lb-favorites-grid" aria-label="All-time favorite movies coming soon">
-                      {Array.from({ length: 4 }).map((_, idx) => (
-                        <div key={idx} className="lb-favorite-placeholder">
-                          <span>Soon</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {mediaCategory === 'games' && (
-                <div key="games" className="media-section">
-                  <div className="lb-subsection">
-                    <h3 className="lb-list-title">All-Time Favorites</h3>
-                    <div className="lb-favorites-grid" aria-label="Favorite video games coming soon">
-                      {Array.from({ length: 4 }).map((_, idx) => (
-                        <div key={idx} className="lb-favorite-placeholder">
-                          <span>Soon</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {mediaCategory === 'music' && (
-                <div key="music" className="media-section">
-                  <div className="lb-subsection">
-                    <h3 className="lb-list-title">Favorite Albums</h3>
-                    <div className="lb-favorites-grid" aria-label="Favorite albums coming soon">
-                      {Array.from({ length: 4 }).map((_, idx) => (
-                        <div key={idx} className="lb-favorite-placeholder lb-favorite-placeholder--square">
-                          <span>Soon</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
+              <div className="media-stage">{renderMediaSection(mediaCategory)}</div>
             </div>
           )}
         </div>
       </section>
+
+      <StickyNotesBoard />
+      <NowPlayingWidget />
     </main>
   )
 }

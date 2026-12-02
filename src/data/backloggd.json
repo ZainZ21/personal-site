@@ -1,0 +1,37 @@
+{
+  "username": "Zainzu",
+  "profileUrl": "https://backloggd.com/u/Zainzu/",
+  "lists": [
+    {
+      "id": "backloggd-list-best-games-oat",
+      "title": "All-Time Favorites",
+      "link": "https://backloggd.com/u/Zainzu/list/best-games-oat-/",
+      "items": [
+        {
+          "title": "The Legend of Zelda: Twilight Princess HD",
+          "year": 2016,
+          "link": "https://backloggd.com/games/the-legend-of-zelda-twilight-princess-hd/",
+          "poster": "https://images.igdb.com/igdb/image/upload/t_cover_big/co3mqa.jpg",
+          "rating": null,
+          "review": null
+        },
+        {
+          "title": "Undertale",
+          "year": 2015,
+          "link": "https://backloggd.com/games/undertale/",
+          "poster": "https://images.igdb.com/igdb/image/upload/t_cover_big/cob1t2.webp",
+          "rating": null,
+          "review": null
+        },
+        {
+          "title": "Persona 5 Royal",
+          "year": 2019,
+          "link": "https://backloggd.com/games/persona-5-royal/",
+          "poster": "https://images.igdb.com/igdb/image/upload/t_cover_big/coclf1.webp",
+          "rating": null,
+          "review": null
+        }
+      ]
+    }
+  ]
+}

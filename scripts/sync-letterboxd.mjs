@@ -94,6 +94,18 @@ function parseRss(xml) {
   }
 }
 
+async function fetchPosterFromFilmPage(url) {
+  try {
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const html = await res.text()
+    const match = html.match(/https:\/\/a\.ltrbxd\.com\/resized\/film-poster\/[^"']+/)
+    return match ? match[0] : null
+  } catch {
+    return null
+  }
+}
+
 async function main() {
   const localFile = process.argv[2]
   let xml
@@ -137,6 +149,12 @@ async function main() {
       const m = f.link?.match(/\/film\/([^/]+)\//)
       if (m && previousPosters[m[1]]) {
         f.poster = previousPosters[m[1]]
+      } else if (!localFile && f.link) {
+        const fetchedPoster = await fetchPosterFromFilmPage(f.link)
+        if (fetchedPoster) {
+          f.poster = fetchedPoster
+          if (m) previousPosters[m[1]] = fetchedPoster
+        }
       }
     }
   }

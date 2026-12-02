@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "sync:letterboxd": "node scripts/sync-letterboxd.mjs"
+    "sync:letterboxd": "node scripts/sync-letterboxd.mjs",
+    "auth:spotify": "node scripts/spotify-auth.mjs",
+    "sync:spotify": "node scripts/sync-spotify.mjs"
   },
   "dependencies": {
     "react": "^19.2.8",

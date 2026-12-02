@@ -1,0 +1,25 @@
+{
+  "id": "books-currently-reading",
+  "title": "Currently Reading",
+  "link": "",
+  "items": [
+    {
+      "title": "The Body Keeps the Score",
+      "subtitle": "Bessel van der Kolk",
+      "year": 2014,
+      "link": "https://www.goodreads.com/book/show/18693771-the-body-keeps-the-score",
+      "poster": "https://covers.openlibrary.org/b/isbn/9780143127741-L.jpg",
+      "rating": null,
+      "review": null
+    },
+    {
+      "title": "Atomic Habits",
+      "subtitle": "James Clear",
+      "year": 2018,
+      "link": "https://www.goodreads.com/book/show/40121378-atomic-habits",
+      "poster": "https://covers.openlibrary.org/b/isbn/9780735211292-L.jpg",
+      "rating": null,
+      "review": null
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "shows-all-time-favorites",
+  "title": "All-Time Favorites",
+  "link": "",
+  "items": [
+    {
+      "title": "Mob Psycho 100",
+      "year": 2016,
+      "link": "https://anilist.co/anime/21507",
+      "poster": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21507-6YUSbh2m0N1p.jpg",
+      "rating": null,
+      "review": null
+    }
+  ]
+}
