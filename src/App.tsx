@@ -7,8 +7,9 @@ import playlistsData from './data/playlists.json'
 import booksData from './data/books.json'
 import showsData from './data/shows.json'
 import initialStickyNotes from './data/sticky-notes.json'
+import { TravelMap } from './TravelMap'
 
-type TabId = 'about' | 'media'
+type TabId = 'about' | 'media' | 'travel'
 type MediaCategory = 'movies' | 'shows' | 'games' | 'music' | 'books'
 
 type PlaylistTrack = {
@@ -221,6 +222,165 @@ function toMovieMediaList(
   }
 }
 
+function useBodyScrollLock(locked: boolean, maxWidth = 600) {
+  useEffect(() => {
+    if (!locked || window.innerWidth > maxWidth) return
+    const scrollY = window.scrollY
+    const html = document.documentElement
+    const body = document.body
+    const prevHtmlOverflow = html.style.overflow
+    const prevBodyOverflow = body.style.overflow
+    const prevBodyPosition = body.style.position
+    const prevBodyTop = body.style.top
+    const prevBodyLeft = body.style.left
+    const prevBodyRight = body.style.right
+
+    html.style.overflow = 'hidden'
+    body.style.overflow = 'hidden'
+    body.style.position = 'fixed'
+    body.style.top = `-${scrollY}px`
+    body.style.left = '0'
+    body.style.right = '0'
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow
+      body.style.overflow = prevBodyOverflow
+      body.style.position = prevBodyPosition
+      body.style.top = prevBodyTop
+      body.style.left = prevBodyLeft
+      body.style.right = prevBodyRight
+      window.scrollTo(0, scrollY)
+    }
+  }, [locked, maxWidth])
+}
+
+function useSwipeToClose(onClose: () => void) {
+  const [dragY, setDragY] = useState(0)
+  const [sheetEl, setSheetEl] = useState<HTMLDivElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const startYRef = useRef<number | null>(null)
+  const startTimeRef = useRef(0)
+  const dragYRef = useRef(0)
+  const draggingRef = useRef(false)
+  const mouseDraggingRef = useRef(false)
+
+  useEffect(() => {
+    const el = sheetEl
+    if (!el) return
+
+    let touchStartY: number | null = null
+    let touchStartTime = 0
+    let isSwiping = false
+    let innerScroller: HTMLElement | null = null
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth > 600 || e.touches.length !== 1) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('button, a, input, textarea, .sticky-mobile-board, .sticky-draw-area, .sticky-note')) return
+      innerScroller = target?.closest('.playlist-tracks-scroll') ?? null
+      touchStartY = e.touches[0].clientY
+      touchStartTime = Date.now()
+      isSwiping = false
+      dragYRef.current = 0
+    }
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (touchStartY === null || e.touches.length !== 1) return
+      const dy = e.touches[0].clientY - touchStartY
+      const atTop = el.scrollTop <= 0 && (!innerScroller || innerScroller.scrollTop <= 0)
+
+      if (!isSwiping) {
+        if (dy > 6 && atTop) {
+          isSwiping = true
+        } else if (dy < -6) {
+          touchStartY = null
+          return
+        } else {
+          return
+        }
+      }
+
+      if (isSwiping) {
+        e.preventDefault()
+        const clamped = Math.max(0, dy)
+        dragYRef.current = clamped
+        setDragY(clamped)
+      }
+    }
+
+    const onTouchEnd = () => {
+      if (isSwiping) {
+        const elapsed = Math.max(1, Date.now() - touchStartTime)
+        const velocity = dragYRef.current / elapsed
+        const shouldClose = dragYRef.current > 75 || (dragYRef.current > 28 && velocity > 0.45)
+        dragYRef.current = 0
+        setDragY(0)
+        if (shouldClose) onCloseRef.current()
+      }
+      touchStartY = null
+      isSwiping = false
+      innerScroller = null
+    }
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    el.addEventListener('touchend', onTouchEnd, { passive: true })
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true })
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [sheetEl])
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || window.innerWidth > 600) return
+    const target = e.target as HTMLElement
+    if (target.closest('button, a, input, textarea, .playlist-tracks-scroll')) return
+    if (e.currentTarget.scrollTop > 0) return
+    startYRef.current = e.clientY
+    startTimeRef.current = Date.now()
+    dragYRef.current = 0
+    draggingRef.current = true
+    mouseDraggingRef.current = true
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!mouseDraggingRef.current || !draggingRef.current || startYRef.current === null) return
+    const dy = Math.max(0, e.clientY - startYRef.current)
+    dragYRef.current = dy
+    setDragY(dy)
+  }
+
+  const onPointerUp = () => {
+    if (!mouseDraggingRef.current || !draggingRef.current) return
+    draggingRef.current = false
+    mouseDraggingRef.current = false
+    startYRef.current = null
+    const elapsed = Math.max(1, Date.now() - startTimeRef.current)
+    const velocity = dragYRef.current / elapsed
+    const shouldClose = dragYRef.current > 75 || (dragYRef.current > 28 && velocity > 0.45)
+    dragYRef.current = 0
+    setDragY(0)
+    if (shouldClose) onCloseRef.current()
+  }
+
+  return {
+    dragY,
+    ref: setSheetEl,
+    handlers: {
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel: onPointerUp,
+    },
+  }
+}
+
 function MediaListBlock({
   list,
   sourceLabel,
@@ -240,6 +400,9 @@ function MediaListBlock({
   const [selectedFilm, setSelectedFilm] = useState<SelectedFilm | null>(null)
   const [displayedFilm, setDisplayedFilm] = useState<SelectedFilm | null>(null)
   const preview = useAudioPreview()
+  const closeFilm = useCallback(() => setSelectedFilm(null), [])
+  const sheetSwipe = useSwipeToClose(closeFilm)
+  useBodyScrollLock(Boolean(selectedFilm), 600)
   const carouselRef = useRef<HTMLDivElement>(null)
   const listBlockRef = useRef<HTMLDivElement>(null)
   const cardRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
@@ -388,13 +551,22 @@ function MediaListBlock({
       onMouseEnter={() => setCarouselPaused(true)}
       onMouseLeave={() => setCarouselPaused(false)}
     >
-      {list.link ? (
-        <a href={list.link} target="_blank" rel="noreferrer" className="lb-list-title">
-          {list.title} ↗
-        </a>
-      ) : (
-        <h3 className="lb-list-title">{list.title}</h3>
-      )}
+      <div className="lb-list-header-row">
+        {list.link ? (
+          <a href={list.link} target="_blank" rel="noreferrer" className="lb-list-title">
+            {list.title} ↗
+          </a>
+        ) : (
+          <h3 className="lb-list-title">{list.title}</h3>
+        )}
+        {!selectedFilm && (
+          <span className="mobile-tap-hint" aria-hidden="true">
+            {list.items.some((i) => i.tracks && i.tracks.length > 0)
+              ? 'Tap for songs'
+              : 'Tap for details'}
+          </span>
+        )}
+      </div>
       <div className="lb-carousel" ref={carouselRef}>
         {list.items.map((film) => {
           const poster = film.poster ?? undefined
@@ -509,18 +681,23 @@ function MediaListBlock({
                 )
               }}
             >
-              {poster ? (
-                <img
-                  src={poster}
-                  alt={`${film.title} cover`}
-                  className={`lb-carousel-poster ${square ? 'is-square' : ''}`}
-                  loading="lazy"
-                />
-              ) : (
-                <div className={`lb-carousel-poster lb-carousel-fallback ${square ? 'is-square' : ''}`}>
-                  {film.title}
-                </div>
-              )}
+              <div className="lb-carousel-poster-wrap">
+                {poster ? (
+                  <img
+                    src={poster}
+                    alt={`${film.title} cover`}
+                    className={`lb-carousel-poster ${square ? 'is-square' : ''}`}
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className={`lb-carousel-poster lb-carousel-fallback ${square ? 'is-square' : ''}`}>
+                    {film.title}
+                  </div>
+                )}
+                <span className="mobile-card-badge" aria-hidden="true">
+                  {film.tracks && film.tracks.length > 0 ? `${film.tracks.length} ♫` : '•••'}
+                </span>
+              </div>
               <span className="lb-carousel-caption">{film.title}</span>
               {film.subtitle && <span className="lb-carousel-subcaption">{film.subtitle}</span>}
             </button>
@@ -528,15 +705,38 @@ function MediaListBlock({
         })}
       </div>
 
+      {selectedFilm && (
+        <div
+          className="mobile-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setSelectedFilm(null)}
+        />
+      )}
+
       <div className={`film-review-collapse ${selectedFilm ? 'is-open' : ''}`}>
         <div className="film-review-collapse-inner">
           {displayedFilm && (
             <div
-              className="film-review-box"
+              ref={sheetSwipe.ref}
+              className={`film-review-box ${sheetSwipe.dragY > 0 ? 'is-swiping' : ''}`}
               role="region"
               aria-labelledby={reviewTitleId}
-              style={{ '--caret-x': `${displayedFilm.caretX ?? 74}px` } as CSSProperties}
+              style={
+                {
+                  '--caret-x': `${displayedFilm.caretX ?? 74}px`,
+                  '--sheet-drag-y': `${sheetSwipe.dragY}px`,
+                } as CSSProperties
+              }
+              {...sheetSwipe.handlers}
             >
+              <div className="mobile-drawer-handle" aria-hidden="true" />
+              {displayedFilm.poster && (
+                <div
+                  className="mobile-drawer-glow"
+                  aria-hidden="true"
+                  style={{ backgroundImage: `url(${displayedFilm.poster})` }}
+                />
+              )}
               <button
                 type="button"
                 className="film-review-close"
@@ -773,6 +973,9 @@ function TopArtistsSection() {
   const [displayedArtist, setDisplayedArtist] = useState<(TopArtist & { caretX: number }) | null>(null)
   const [playingUrl, setPlayingUrl] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
+  const closeArtist = useCallback(() => setSelectedArtist(null), [])
+  const artistSwipe = useSwipeToClose(closeArtist)
+  useBodyScrollLock(Boolean(selectedArtist), 600)
   const sectionRef = useRef<HTMLDivElement>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
@@ -848,7 +1051,14 @@ function TopArtistsSection() {
 
   return (
     <div ref={sectionRef} className="lb-subsection">
-      <h3 className="lb-list-title">My Top Artists</h3>
+      <div className="lb-list-header-row">
+        <h3 className="lb-list-title">My Top Artists</h3>
+        {!selectedArtist && (
+          <span className="mobile-tap-hint" aria-hidden="true">
+            Tap for top 5
+          </span>
+        )}
+      </div>
       <div className="music-artists-grid">
         {topArtistsData.map((artist) => {
           const isSelected = selectedArtist?.name === artist.name
@@ -879,21 +1089,47 @@ function TopArtistsSection() {
                 className="music-artist-cover"
                 loading="lazy"
               />
+              <span className="mobile-card-badge mobile-card-badge--top" aria-hidden="true">
+                ♪ 5
+              </span>
               <span className="music-artist-name">{artist.name}</span>
             </button>
           )
         })}
       </div>
 
+      {selectedArtist && (
+        <div
+          className="mobile-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setSelectedArtist(null)}
+        />
+      )}
+
       <div className={`film-review-collapse ${selectedArtist ? 'is-open' : ''}`}>
         <div className="film-review-collapse-inner">
           {displayedArtist && (
             <div
-              className="film-review-box artist-songs-box"
+              ref={artistSwipe.ref}
+              className={`film-review-box artist-songs-box ${artistSwipe.dragY > 0 ? 'is-swiping' : ''}`}
               role="region"
               aria-labelledby="artist-songs-title"
-              style={{ '--caret-x': `${displayedArtist.caretX}px` } as CSSProperties}
+              style={
+                {
+                  '--caret-x': `${displayedArtist.caretX}px`,
+                  '--sheet-drag-y': `${artistSwipe.dragY}px`,
+                } as CSSProperties
+              }
+              {...artistSwipe.handlers}
             >
+              <div className="mobile-drawer-handle" aria-hidden="true" />
+              {displayedArtist.image && (
+                <div
+                  className="mobile-drawer-glow"
+                  aria-hidden="true"
+                  style={{ backgroundImage: `url(${displayedArtist.image})` }}
+                />
+              )}
               <button
                 type="button"
                 className="film-review-close"
@@ -1094,6 +1330,7 @@ function StickyNotesBoard() {
     }
   })
   const [composerOpen, setComposerOpen] = useState(false)
+  useBodyScrollLock(composerOpen, 1099)
   const [composerMode, setComposerMode] = useState<'write' | 'draw'>('write')
   const [text, setText] = useState('')
   const [author, setAuthor] = useState('')
@@ -1101,10 +1338,23 @@ function StickyNotesBoard() {
   const [inkColor, setInkColor] = useState('#1c1917')
   const [strokes, setStrokes] = useState<StickyStroke[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [mobileFormOpen, setMobileFormOpen] = useState(false)
   const drawSvgRef = useRef<SVGSVGElement>(null)
+  const mobileBoardRef = useRef<HTMLDivElement>(null)
   const isDrawingRef = useRef(false)
   const [topId, setTopId] = useState<string | null>(null)
   const [dragging, setDragging] = useState<{ id: string; px: number; py: number } | null>(null)
+  const [boardDrag, setBoardDrag] = useState<{ id: string; leftPct: number; topPct: number } | null>(null)
+  const boardDragRef = useRef<{
+    id: string
+    grabOffsetX: number
+    grabOffsetY: number
+    noteW: number
+    noteH: number
+    moved: boolean
+    leftPct: number
+    topPct: number
+  } | null>(null)
   const dragRef = useRef<{
     id: string
     grabOffsetX: number
@@ -1115,6 +1365,12 @@ function StickyNotesBoard() {
     px: number
     py: number
   } | null>(null)
+
+  const handleCloseSheet = useCallback(() => {
+    setComposerOpen(false)
+    setMobileFormOpen(false)
+  }, [])
+  const sheetSwipe = useSwipeToClose(handleCloseSheet)
 
   useEffect(() => {
     let cancelled = false
@@ -1211,7 +1467,11 @@ function StickyNotesBoard() {
         setText('')
         setAuthor('')
         setStrokes([])
-        setComposerOpen(false)
+        if (window.innerWidth < 1100) {
+          setMobileFormOpen(false)
+        } else {
+          setComposerOpen(false)
+        }
       }
     } finally {
       setSubmitting(false)
@@ -1260,11 +1520,11 @@ function StickyNotesBoard() {
     if (!drag || !drag.moved) return
     if (drag.id === WELCOME_HINT_NOTE.id) return
 
-    const noteW = 152
-    const noteH = 130
+    const noteW = 124
+    const noteH = 104
     const vw = window.innerWidth
     const vh = window.innerHeight
-    const marginWidth = Math.max(160, (vw - 704) / 2)
+    const marginWidth = Math.max(132, (vw - 704) / 2)
     const noteCenterX = drag.px + noteW / 2
     const targetSide: StickyNoteSide = noteCenterX > vw / 2 ? 'right' : 'left'
     const wallLeft = targetSide === 'right' ? vw - marginWidth : 0
@@ -1290,6 +1550,88 @@ function StickyNotesBoard() {
     }).catch(() => {})
   }
 
+  const noteToBoardCoords = (note: StickyNote) => {
+    const isRight = note.side === 'right'
+    const baseLeft = isRight
+      ? 48 + (Math.max(0, Math.min(100, note.x)) / 100) * 18
+      : 4 + (Math.max(0, Math.min(100, note.x)) / 100) * 34
+    const leftPct = Math.max(2, Math.min(64, baseLeft))
+    const topPct = Math.max(3, Math.min(68, note.y))
+    return { leftPct, topPct }
+  }
+
+  const handleBoardNoteDown = (e: React.PointerEvent<HTMLDivElement>, note: StickyNote) => {
+    const board = mobileBoardRef.current
+    if (!board) return
+    e.stopPropagation()
+    const boardRect = board.getBoundingClientRect()
+    const noteRect = e.currentTarget.getBoundingClientRect()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setTopId(note.id)
+    const leftPct = ((noteRect.left - boardRect.left) / boardRect.width) * 100
+    const topPct = ((noteRect.top - boardRect.top) / boardRect.height) * 100
+    setBoardDrag({ id: note.id, leftPct, topPct })
+    boardDragRef.current = {
+      id: note.id,
+      grabOffsetX: e.clientX - noteRect.left,
+      grabOffsetY: e.clientY - noteRect.top,
+      noteW: noteRect.width,
+      noteH: noteRect.height,
+      moved: false,
+      leftPct,
+      topPct,
+    }
+  }
+
+  const handleBoardNoteMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = boardDragRef.current
+    const board = mobileBoardRef.current
+    if (!drag || !board) return
+    e.stopPropagation()
+    const boardRect = board.getBoundingClientRect()
+    const maxLeft = Math.max(0, boardRect.width - drag.noteW - 4)
+    const maxTop = Math.max(0, boardRect.height - drag.noteH - 4)
+    const rawX = Math.max(4, Math.min(maxLeft, e.clientX - boardRect.left - drag.grabOffsetX))
+    const rawY = Math.max(4, Math.min(maxTop, e.clientY - boardRect.top - drag.grabOffsetY))
+    const leftPct = (rawX / boardRect.width) * 100
+    const topPct = (rawY / boardRect.height) * 100
+    if (Math.abs(leftPct - drag.leftPct) > 0.4 || Math.abs(topPct - drag.topPct) > 0.4) {
+      drag.moved = true
+    }
+    drag.leftPct = leftPct
+    drag.topPct = topPct
+    setBoardDrag({ id: drag.id, leftPct, topPct })
+  }
+
+  const handleBoardNoteUp = () => {
+    const drag = boardDragRef.current
+    boardDragRef.current = null
+    setBoardDrag(null)
+    if (!drag || !drag.moved) return
+
+    const targetSide: StickyNoteSide = drag.leftPct >= 34 ? 'right' : 'left'
+    const nextX =
+      targetSide === 'right'
+        ? Math.max(4, Math.min(92, ((drag.leftPct - 34) / 30) * 92))
+        : Math.max(4, Math.min(92, (drag.leftPct / 34) * 92))
+    const nextY = Math.max(6, Math.min(82, drag.topPct))
+
+    setNotes((prev) =>
+      prev.map((n) => (n.id === drag.id ? { ...n, side: targetSide, x: nextX, y: nextY } : n)),
+    )
+
+    void fetch('/api/notes', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: drag.id,
+        side: targetSide,
+        x: Number(nextX.toFixed(2)),
+        y: Number(nextY.toFixed(2)),
+      }),
+    }).catch(() => {})
+  }
+
   const visibleNotes = hasAddedNote ? notes : [WELCOME_HINT_NOTE, ...notes]
 
   return (
@@ -1298,14 +1640,74 @@ function StickyNotesBoard() {
         type="button"
         className={`sticky-toggle-btn ${composerOpen ? 'is-open' : ''}`}
         aria-expanded={composerOpen}
-        onClick={() => setComposerOpen((v) => !v)}
+        onClick={() => {
+          setComposerOpen((v) => {
+            const next = !v
+            if (next && notes.length === 0) setMobileFormOpen(true)
+            if (!next) setMobileFormOpen(false)
+            return next
+          })
+        }}
       >
-        {composerOpen ? '× Close' : '+ Sticky Note'}
+        {composerOpen
+          ? '× Close'
+          : notes.length > 0
+            ? `+ Sticky Notes (${notes.length})`
+            : '+ Sticky Note'}
       </button>
 
       {composerOpen && (
-        <div className="sticky-composer-wrap" role="dialog" aria-label="Add a sticky note">
-          <form className={`sticky-composer sticky-color--${color}`} onSubmit={(e) => void handleAddNote(e)}>
+        <>
+          <div
+            className="sticky-sheet-backdrop"
+            aria-hidden="true"
+            onClick={handleCloseSheet}
+          />
+          <div
+            className={`sticky-composer-wrap ${mobileFormOpen ? 'is-form-open' : ''}`}
+            role="dialog"
+            aria-label="Sticky notes"
+            style={
+              sheetSwipe.dragY > 0
+                ? { transform: `translateY(${sheetSwipe.dragY}px)`, transition: 'none' }
+                : undefined
+            }
+          >
+            <div
+              ref={sheetSwipe.ref}
+              className="sticky-sheet-handle"
+              {...sheetSwipe.handlers}
+              aria-hidden="true"
+            >
+              <span className="mobile-drawer-handle-bar" />
+            </div>
+            <div className="sticky-sheet-header">
+              <span className="sticky-sheet-title">
+                {mobileFormOpen
+                  ? 'New Sticky Note'
+                  : `Sticky Notes${notes.length > 0 ? ` (${notes.length})` : ''}`}
+              </span>
+              <div className="sticky-sheet-actions">
+                <button
+                  type="button"
+                  className={`sticky-sheet-add-btn ${mobileFormOpen ? 'is-active' : ''}`}
+                  onClick={() => setMobileFormOpen((v) => !v)}
+                >
+                  {mobileFormOpen ? '← Board' : '+ New'}
+                </button>
+                <button
+                  type="button"
+                  className="sticky-sheet-close"
+                  aria-label="Close sticky notes"
+                  onClick={handleCloseSheet}
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                    <path d="M4 4l8 8M12 4l-8 8" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <form className={`sticky-composer sticky-color--${color}`} onSubmit={(e) => void handleAddNote(e)}>
             <div className="sticky-mode-bar">
               <div className="sticky-mode-tabs" role="tablist" aria-label="Sticky note mode">
                 <button
@@ -1351,36 +1753,37 @@ function StickyNotesBoard() {
                     void handleAddNote(e)
                   }
                 }}
-                autoFocus
               />
             ) : (
               <div className="sticky-draw-area">
-                <svg
-                  ref={drawSvgRef}
-                  viewBox="0 0 200 140"
-                  className="sticky-draw-canvas"
-                  onPointerDown={handleDrawDown}
-                  onPointerMove={handleDrawMove}
-                  onPointerUp={handleDrawUp}
-                  onPointerCancel={handleDrawUp}
-                >
-                  {strokes.map((s, idx) => (
-                    <path
-                      key={idx}
-                      d={strokeToPath(s.points)}
-                      stroke={s.color}
-                      strokeWidth="3.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      fill="none"
-                    />
-                  ))}
-                </svg>
-                {strokes.length === 0 && (
-                  <span className="sticky-draw-hint" aria-hidden="true">
-                    doodle here...
-                  </span>
-                )}
+                <div className="sticky-draw-canvas-wrap">
+                  <svg
+                    ref={drawSvgRef}
+                    viewBox="0 0 200 140"
+                    className="sticky-draw-canvas"
+                    onPointerDown={handleDrawDown}
+                    onPointerMove={handleDrawMove}
+                    onPointerUp={handleDrawUp}
+                    onPointerCancel={handleDrawUp}
+                  >
+                    {strokes.map((s, idx) => (
+                      <path
+                        key={idx}
+                        d={strokeToPath(s.points)}
+                        stroke={s.color}
+                        strokeWidth="3.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    ))}
+                  </svg>
+                  {strokes.length === 0 && (
+                    <span className="sticky-draw-hint" aria-hidden="true">
+                      doodle here...
+                    </span>
+                  )}
+                </div>
                 <div className="sticky-ink-row" role="radiogroup" aria-label="Pen color">
                   {STICKY_INK_COLORS.map((ink) => (
                     <button
@@ -1430,33 +1833,67 @@ function StickyNotesBoard() {
             </div>
           </form>
 
-          <div className="sticky-mobile-list" aria-label="Sticky notes">
-            {notes.map((note) => (
-              <div
-                key={note.id}
-                className={`sticky-note sticky-note--compact sticky-color--${note.color}`}
-              >
-                {note.strokes && note.strokes.length > 0 && (
-                  <svg viewBox="0 0 200 140" className="sticky-note-drawing" aria-label="Doodle">
-                    {note.strokes.map((s, idx) => (
-                      <path
-                        key={idx}
-                        d={strokeToPath(s.points)}
-                        stroke={s.color}
-                        strokeWidth="3.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        fill="none"
-                      />
-                    ))}
-                  </svg>
-                )}
-                {note.text && <p className="sticky-note-text">{note.text}</p>}
-                {note.author && <span className="sticky-note-author">– {note.author}</span>}
-              </div>
-            ))}
+            <div
+              ref={mobileBoardRef}
+              className="sticky-mobile-board"
+              aria-label="Draggable sticky notes board"
+            >
+              {notes.length === 0 ? (
+                <p className="sticky-mobile-empty">No sticky notes yet — tap + New to leave one!</p>
+              ) : (
+                <>
+                  <span className="sticky-board-hint" aria-hidden="true">
+                    drag notes anywhere
+                  </span>
+                  {notes.map((note) => {
+                    const isDragged = boardDrag?.id === note.id
+                    const pos = isDragged
+                      ? { leftPct: boardDrag.leftPct, topPct: boardDrag.topPct }
+                      : noteToBoardCoords(note)
+                    return (
+                      <div
+                        key={note.id}
+                        className={`sticky-note sticky-note--board sticky-color--${note.color} ${
+                          isDragged ? 'is-dragging' : ''
+                        }`}
+                        style={
+                          {
+                            left: `${pos.leftPct}%`,
+                            top: `${pos.topPct}%`,
+                            '--note-rot': `${note.rotate}deg`,
+                            zIndex: isDragged ? 60 : topId === note.id ? 25 : 2,
+                          } as React.CSSProperties
+                        }
+                        onPointerDown={(e) => handleBoardNoteDown(e, note)}
+                        onPointerMove={handleBoardNoteMove}
+                        onPointerUp={handleBoardNoteUp}
+                        onPointerCancel={handleBoardNoteUp}
+                      >
+                        {note.strokes && note.strokes.length > 0 && (
+                          <svg viewBox="0 0 200 140" className="sticky-note-drawing" aria-label="Doodle">
+                            {note.strokes.map((s, idx) => (
+                              <path
+                                key={idx}
+                                d={strokeToPath(s.points)}
+                                stroke={s.color}
+                                strokeWidth="3.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                fill="none"
+                              />
+                            ))}
+                          </svg>
+                        )}
+                        {note.text && <p className="sticky-note-text">{note.text}</p>}
+                        {note.author && <span className="sticky-note-author">– {note.author}</span>}
+                      </div>
+                    )
+                  })}
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       <div className="sticky-wall" aria-label="Sticky notes wall">
@@ -1470,9 +1907,13 @@ function StickyNotesBoard() {
             : isWelcome
               ? '1.8rem'
               : side === 'right'
-                ? `calc(50vw + 22rem + (100vw - 44rem) / 2 * ${note.x / 100})`
-                : `calc((100vw - 44rem) / 2 * ${note.x / 100})`
-          const topExpr = isDragging ? `${dragging.py}px` : isWelcome ? '4.4rem' : `${note.y}%`
+                ? `clamp(calc(50vw + 22rem + 4px), calc(50vw + 22rem + 4px + max(0px, (100vw - 44rem) / 2 - 130px) * ${note.x / 100}), calc(100vw - 126px))`
+                : `clamp(4px, calc(4px + max(0px, (100vw - 44rem) / 2 - 130px) * ${note.x / 100}), calc(50vw - 22rem - 128px))`
+          const topExpr = isDragging
+            ? `${dragging.py}px`
+            : isWelcome
+              ? '4.4rem'
+              : `clamp(10px, ${note.y}%, calc(100vh - 112px))`
           const showHintArrow = note.id === 'welcome-note'
           return (
             <div
@@ -1910,6 +2351,17 @@ function App() {
           >
             Favorite Media
           </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-travel"
+            aria-selected={activeTab === 'travel'}
+            aria-controls="panel-travel"
+            className={`leaflet-tab ${activeTab === 'travel' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('travel')}
+          >
+            Travel
+          </button>
         </div>
 
         <div className="leaflet-body">
@@ -1921,6 +2373,10 @@ function App() {
               <p className="leaflet-muted">
                 More about me coming soon — edit <code>src/App.tsx</code> to write your bio.
               </p>
+            </div>
+          ) : activeTab === 'travel' ? (
+            <div role="tabpanel" id="panel-travel" aria-labelledby="tab-travel">
+              <TravelMap />
             </div>
           ) : (
             <div role="tabpanel" id="panel-media" aria-labelledby="tab-media" className="media-panel">
