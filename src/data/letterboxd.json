@@ -1,7 +1,7 @@
 {
   "username": "zainz21",
   "profileUrl": "https://letterboxd.com/zainz21/",
-  "fetchedAt": "2026-12-02T09:21:52.439Z",
+  "fetchedAt": "2026-12-03T14:57:47.747Z",
   "entries": [
     {
       "id": "letterboxd-review-1607912426",
@@ -765,6 +765,11 @@
           "title": "Spider-Man: Across the Spider-Verse",
           "link": "https://letterboxd.com/film/spider-man-across-the-spider-verse/",
           "poster": "https://a.ltrbxd.com/resized/film-poster/4/9/7/6/3/1/497631-spider-man-across-the-spider-verse-0-600-0-900-crop.jpg?v=f2acbf1b8a"
+        },
+        {
+          "title": "Sonatine",
+          "link": "https://letterboxd.com/film/sonatine/",
+          "poster": "https://a.ltrbxd.com/resized/film-poster/4/8/0/1/1/48011-sonatine-0-600-0-900-crop.jpg?v=92a5aa98fb"
         }
       ]
     },
