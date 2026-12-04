@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import './App.css'
 import letterboxdData from './data/letterboxd.json'
 import backloggdData from './data/backloggd.json'
@@ -8,6 +8,16 @@ import booksData from './data/books.json'
 import showsData from './data/shows.json'
 import initialStickyNotes from './data/sticky-notes.json'
 import { TravelMap } from './TravelMap'
+
+const AdminStudio = lazy(() => import('./AdminStudio'))
+
+function isAdminLocation(): boolean {
+  if (typeof window === 'undefined') return false
+  return (
+    window.location.pathname.replace(/\/+$/, '') === '/admin' ||
+    window.location.hash === '#admin'
+  )
+}
 
 type TabId = 'about' | 'media' | 'travel'
 type MediaCategory = 'movies' | 'shows' | 'games' | 'music' | 'books'
@@ -2039,6 +2049,7 @@ function NowPlayingWidget() {
 }
 
 function App() {
+  const [adminMode, setAdminMode] = useState<boolean>(() => isAdminLocation())
   const [activeTab, setActiveTab] = useState<TabId>('about')
   const [mediaCategory, setMediaCategory] = useState<MediaCategory>('movies')
   const [highFiveCount, setHighFiveCount] = useState(0)
@@ -2049,10 +2060,51 @@ function App() {
   const slapTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
+    const syncRoute = () => setAdminMode(isAdminLocation())
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault()
+        setAdminMode((prev) => {
+          const next = !prev
+          window.history.pushState(null, '', next ? '/admin' : '/')
+          return next
+        })
+      }
+    }
+    window.addEventListener('popstate', syncRoute)
+    window.addEventListener('hashchange', syncRoute)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('popstate', syncRoute)
+      window.removeEventListener('hashchange', syncRoute)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
+  useEffect(() => {
     return () => {
       if (slapTimerRef.current) window.clearTimeout(slapTimerRef.current)
     }
   }, [])
+
+  if (adminMode) {
+    return (
+      <Suspense
+        fallback={
+          <main className="admin-page">
+            <p className="admin-loading">Loading Studio…</p>
+          </main>
+        }
+      >
+        <AdminStudio
+          onExit={() => {
+            setAdminMode(false)
+            window.history.pushState(null, '', '/')
+          }}
+        />
+      </Suspense>
+    )
+  }
 
   const triggerHighFive = (clientX: number, clientY: number) => {
     const svg = waveSvgRef.current

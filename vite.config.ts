@@ -263,7 +263,96 @@ function stickyNotesPlugin(): Plugin {
   }
 }
 
+const ADMIN_ALLOWED_JSON = new Set([
+  'src/data/letterboxd.json',
+  'src/data/shows.json',
+  'src/data/backloggd.json',
+  'src/data/books.json',
+  'src/data/travel.json',
+  'src/data/sticky-notes.json',
+])
+
+function isAllowedAdminPath(relPath: string): boolean {
+  if (ADMIN_ALLOWED_JSON.has(relPath)) return true
+  if (/^public\/travel\/[a-zA-Z0-9._-]+$/.test(relPath)) return true
+  return false
+}
+
+function readLargeBody(req: NodeJS.ReadableStream, maxBytes = 6_000_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let body = ''
+    req.on('data', (chunk) => {
+      body += String(chunk)
+      if (body.length > maxBytes) reject(new Error('Body too large'))
+    })
+    req.on('end', () => resolve(body))
+    req.on('error', reject)
+  })
+}
+
+function adminStudioPlugin(): Plugin {
+  return {
+    name: 'admin-studio-api',
+    configureServer(server) {
+      server.middlewares.use('/api/admin/file', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json')
+        res.setHeader('Cache-Control', 'no-store')
+
+        const url = new URL(req.url ?? '/', 'http://localhost')
+
+        if (req.method === 'GET') {
+          const relPath = url.searchParams.get('path') ?? ''
+          if (!ADMIN_ALLOWED_JSON.has(relPath)) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ error: 'Path not allowed' }))
+            return
+          }
+          const abs = path.resolve(import.meta.dirname, relPath)
+          if (!fs.existsSync(abs)) {
+            res.statusCode = 404
+            res.end(JSON.stringify({ error: 'File not found' }))
+            return
+          }
+          res.end(JSON.stringify({ path: relPath, content: fs.readFileSync(abs, 'utf8') }))
+          return
+        }
+
+        if (req.method === 'PUT') {
+          try {
+            const raw = JSON.parse(await readLargeBody(req)) as {
+              path?: string
+              content?: string
+              encoding?: 'utf8' | 'base64'
+            }
+            const relPath = String(raw.path ?? '')
+            if (!isAllowedAdminPath(relPath) || typeof raw.content !== 'string') {
+              res.statusCode = 400
+              res.end(JSON.stringify({ error: 'Invalid path or content' }))
+              return
+            }
+            const abs = path.resolve(import.meta.dirname, relPath)
+            fs.mkdirSync(path.dirname(abs), { recursive: true })
+            if (raw.encoding === 'base64') {
+              fs.writeFileSync(abs, Buffer.from(raw.content, 'base64'))
+            } else {
+              fs.writeFileSync(abs, raw.content, 'utf8')
+            }
+            res.end(JSON.stringify({ ok: true, path: relPath }))
+          } catch (err) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Write failed' }))
+          }
+          return
+        }
+
+        res.statusCode = 405
+        res.end(JSON.stringify({ error: 'Method not allowed' }))
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), spotifyNowPlayingPlugin(), stickyNotesPlugin()],
+  plugins: [react(), spotifyNowPlayingPlugin(), stickyNotesPlugin(), adminStudioPlugin()],
 })
