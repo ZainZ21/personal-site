@@ -1,7 +1,7 @@
 {
   "username": "zainz21",
   "profileUrl": "https://letterboxd.com/zainz21/",
-  "fetchedAt": "2026-12-04T20:39:49.511Z",
+  "fetchedAt": "2026-12-05T07:22:16.185Z",
   "entries": [
     {
       "id": "letterboxd-review-1607912426",
@@ -756,29 +756,16 @@
   ],
   "lists": [
     {
-      "id": "letterboxd-list-90186258",
-      "title": "All Time Favorites",
-      "link": "https://letterboxd.com/zainz21/list/all-time-favorites/",
-      "pubDate": "Wed, 2 Dec 2026 21:19:38 +1300",
-      "films": [
-        {
-          "title": "Spider-Man: Across the Spider-Verse",
-          "link": "https://letterboxd.com/film/spider-man-across-the-spider-verse/",
-          "poster": "https://a.ltrbxd.com/resized/film-poster/4/9/7/6/3/1/497631-spider-man-across-the-spider-verse-0-600-0-900-crop.jpg?v=f2acbf1b8a"
-        },
-        {
-          "title": "Sonatine",
-          "link": "https://letterboxd.com/film/sonatine/",
-          "poster": "https://a.ltrbxd.com/resized/film-poster/4/8/0/1/1/48011-sonatine-0-600-0-900-crop.jpg?v=92a5aa98fb"
-        }
-      ]
-    },
-    {
       "id": "letterboxd-list-85940823",
       "title": "2026 Favorites",
       "link": "https://letterboxd.com/zainz21/list/2026-favorites/",
       "pubDate": "Sat, 1 Aug 2026 04:02:41 +1200",
       "films": [
+        {
+          "title": "Sonatine",
+          "link": "https://letterboxd.com/film/sonatine/",
+          "poster": "https://a.ltrbxd.com/resized/film-poster/4/8/0/1/1/48011-sonatine-0-600-0-900-crop.jpg?v=92a5aa98fb"
+        },
         {
           "title": "No Other Choice",
           "link": "https://letterboxd.com/film/no-other-choice-2025/",
@@ -808,6 +795,24 @@
           "title": "Big World",
           "link": "https://letterboxd.com/film/big-world-2024/",
           "poster": "https://a.ltrbxd.com/resized/film-poster/1/1/6/1/9/9/7/1161997-big-world-2024-0-600-0-900-crop.jpg?v=4aee34daa2"
+        }
+      ]
+    },
+    {
+      "id": "letterboxd-list-90186258",
+      "title": "All Time Favorites",
+      "link": "https://letterboxd.com/zainz21/list/all-time-favorites/",
+      "pubDate": "Wed, 2 Dec 2026 21:19:38 +1300",
+      "films": [
+        {
+          "title": "Spider-Man: Across the Spider-Verse",
+          "link": "https://letterboxd.com/film/spider-man-across-the-spider-verse/",
+          "poster": "https://a.ltrbxd.com/resized/film-poster/4/9/7/6/3/1/497631-spider-man-across-the-spider-verse-0-600-0-900-crop.jpg?v=f2acbf1b8a"
+        },
+        {
+          "title": "Sonatine",
+          "link": "https://letterboxd.com/film/sonatine/",
+          "poster": "https://a.ltrbxd.com/resized/film-poster/4/8/0/1/1/48011-sonatine-0-600-0-900-crop.jpg?v=92a5aa98fb"
         }
       ]
     }
