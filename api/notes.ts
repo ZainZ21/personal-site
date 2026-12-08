@@ -192,3 +192,60 @@ export async function PATCH(request: Request): Promise<Response> {
     })
   }
 }
+
+async function verifyAdminGitHubToken(token: string): Promise<boolean> {
+  if (!token) return false
+  try {
+    const res = await fetch('https://api.github.com/repos/ZainZ21/personal-site', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+      },
+    })
+    if (!res.ok) return false
+    const data = (await res.json()) as { permissions?: { push?: boolean } }
+    return data.permissions?.push === true
+  } catch {
+    return false
+  }
+}
+
+export async function PUT(request: Request): Promise<Response> {
+  const authHeader = request.headers.get('authorization') ?? ''
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim()
+  if (!(await verifyAdminGitHubToken(token))) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: JSON_HEADERS,
+    })
+  }
+
+  try {
+    const raw = (await request.json()) as { notes?: StickyNoteRecord[] }
+    if (!Array.isArray(raw.notes)) {
+      return new Response(JSON.stringify({ error: 'Invalid notes array' }), {
+        status: 400,
+        headers: JSON_HEADERS,
+      })
+    }
+    const sanitized = raw.notes.slice(-MAX_NOTES).map((n) => ({
+      id: String(n.id || `note-${Date.now()}`),
+      text: String(n.text ?? '').trim().slice(0, 140),
+      author: String(n.author ?? '').trim().slice(0, 24),
+      color: ALLOWED_NOTE_COLORS.has(String(n.color)) ? String(n.color) : 'yellow',
+      side: (n.side === 'right' ? 'right' : 'left') as 'left' | 'right',
+      x: Math.max(2, Math.min(92, Number(n.x ?? 12) || 12)),
+      y: Math.max(6, Math.min(86, Number(n.y ?? 20) || 20)),
+      rotate: Math.max(-6, Math.min(6, Number(n.rotate ?? 0) || 0)),
+      ...(n.strokes && n.strokes.length > 0 ? { strokes: sanitizeStrokes(n.strokes) } : {}),
+      createdAt: String(n.createdAt || new Date().toISOString()),
+    }))
+    await saveNotes(sanitized)
+    return new Response(JSON.stringify({ notes: sanitized }), { headers: JSON_HEADERS })
+  } catch {
+    return new Response(JSON.stringify({ error: 'Invalid request' }), {
+      status: 400,
+      headers: JSON_HEADERS,
+    })
+  }
+}

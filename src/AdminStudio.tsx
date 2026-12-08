@@ -364,6 +364,16 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
           setShas((s) => ({ ...s, 'src/data/travel.json': sha }))
           if (data.length > 0) setSelectedPlaceId((prev) => prev ?? data[0].id)
         } else if (sec === 'notes') {
+          if (activeBackend === 'github') {
+            const res = await fetch('/api/notes', { cache: 'no-store' })
+            if (res.ok) {
+              const payload = (await res.json()) as { notes?: StickyNoteRecord[] }
+              if (Array.isArray(payload.notes)) {
+                setNotes(payload.notes)
+                return
+              }
+            }
+          }
           const { data, sha } = await readRepoJson<StickyNoteRecord[]>(
             'src/data/sticky-notes.json',
             activeBackend,
@@ -1708,13 +1718,42 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                   type="button"
                   className="admin-primary-btn"
                   disabled={saving}
-                  onClick={() =>
-                    void saveFile(
-                      'src/data/sticky-notes.json',
-                      notes,
-                      'Moderate sticky notes via /admin',
-                    )
-                  }
+                  onClick={async () => {
+                    if (backend === 'github') {
+                      setSaving(true)
+                      setStatus(null)
+                      try {
+                        const res = await fetch('/api/notes', {
+                          method: 'PUT',
+                          headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${token.trim()}`,
+                          },
+                          body: JSON.stringify({ notes }),
+                        })
+                        if (!res.ok) throw new Error(`Failed to update live Redis (${res.status})`)
+                        await writeRepoJson(
+                          'src/data/sticky-notes.json',
+                          notes,
+                          'Moderate sticky notes via /admin',
+                          backend,
+                          token,
+                          shas['src/data/sticky-notes.json'],
+                        )
+                        showToast('ok', 'Updated live sticky notes immediately!')
+                      } catch (err) {
+                        showToast('err', err instanceof Error ? err.message : 'Save failed')
+                      } finally {
+                        setSaving(false)
+                      }
+                    } else {
+                      void saveFile(
+                        'src/data/sticky-notes.json',
+                        notes,
+                        'Moderate sticky notes via /admin',
+                      )
+                    }
+                  }}
                 >
                   {saving ? 'Saving…' : 'Save Changes'}
                 </button>
@@ -1745,6 +1784,20 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                         {note.text && <p className="sticky-note-text">{note.text}</p>}
                         {note.author && <span className="sticky-note-author">– {note.author}</span>}
                       </div>
+                      <input
+                        type="text"
+                        className="admin-input admin-photo-caption-input"
+                        placeholder="Owner / author (optional)"
+                        maxLength={24}
+                        value={note.author}
+                        onChange={(e) =>
+                          setNotes(
+                            notes.map((n) =>
+                              n.id === note.id ? { ...n, author: e.target.value } : n,
+                            ),
+                          )
+                        }
+                      />
                       <button
                         type="button"
                         className="admin-danger-btn"
