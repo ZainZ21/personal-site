@@ -1,4 +1,5 @@
-import seedNotes from '../src/data/sticky-notes.json'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const ALLOWED_NOTE_COLORS = new Set(['yellow', 'pink', 'blue', 'green', 'lavender'])
 const ALLOWED_INK_COLORS = new Set(['#1c1917', '#dc2626', '#2563eb', '#15803d'])
@@ -8,6 +9,17 @@ const REDIS_KEY = 'zain:sticky-notes'
 const JSON_HEADERS = {
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store',
+}
+
+function loadSeedNotes(): StickyNoteRecord[] {
+  try {
+    const filePath = path.resolve(process.cwd(), 'src/data/sticky-notes.json')
+    if (!fs.existsSync(filePath)) return []
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+    return Array.isArray(parsed) ? (parsed as StickyNoteRecord[]) : []
+  } catch {
+    return []
+  }
 }
 
 type StickyStroke = {
@@ -37,7 +49,7 @@ function getRedisConfig(): { url: string; token: string } | null {
 
 async function loadNotes(): Promise<StickyNoteRecord[]> {
   const redis = getRedisConfig()
-  const fallback = Array.isArray(seedNotes) ? (seedNotes as StickyNoteRecord[]) : []
+  const fallback = loadSeedNotes()
   if (!redis) return fallback
 
   try {
