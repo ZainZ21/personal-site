@@ -8,7 +8,6 @@ import {
   readRepoJson,
   saveGitHubToken,
   uploadRepoImage,
-  verifyGitHubToken,
   writeRepoJson,
   type StorageBackend,
 } from './adminStorage'
@@ -267,11 +266,27 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
   const [backend, setBackend] = useState<StorageBackend>(() =>
     localAvailable ? 'local' : 'github',
   )
-  const [token, setToken] = useState<string>(() => getSavedGitHubToken())
-  const [tokenInput, setTokenInput] = useState<string>('')
-  const [authReady, setAuthReady] = useState<boolean>(() => localAvailable || Boolean(getSavedGitHubToken()))
-  const [authError, setAuthError] = useState<string | null>(null)
-  const [verifying, setVerifying] = useState(false)
+  const [token, setToken] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const hashMatch = window.location.hash.match(/gh_token=([^&]+)/)
+      if (hashMatch) {
+        const oauthToken = decodeURIComponent(hashMatch[1])
+        saveGitHubToken(oauthToken)
+        window.history.replaceState(null, '', '/admin')
+        return oauthToken
+      }
+    }
+    return getSavedGitHubToken()
+  })
+  const [authReady, setAuthReady] = useState<boolean>(() => localAvailable || Boolean(token))
+  const [authError] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null
+    const err = new URLSearchParams(window.location.search).get('auth_error')
+    if (!err) return null
+    window.history.replaceState(null, '', '/admin')
+    if (err === 'unauthorized_user') return 'Only ZainZ21 is allowed to sign in.'
+    return 'GitHub sign-in failed. Please try again.'
+  })
 
   const [section, setSection] = useState<AdminSection>('movies')
   const [loading, setLoading] = useState(false)
@@ -396,25 +411,6 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
     void loadSectionData(section, backend, token)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, section, backend])
-
-  const handleConnectGitHub = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const trimmed = tokenInput.trim()
-    if (!trimmed) return
-    setVerifying(true)
-    setAuthError(null)
-    const result = await verifyGitHubToken(trimmed)
-    setVerifying(false)
-    if (!result.ok) {
-      setAuthError(result.error)
-      return
-    }
-    saveGitHubToken(trimmed)
-    setToken(trimmed)
-    setTokenInput('')
-    setBackend('github')
-    setAuthReady(true)
-  }
 
   const handleSignOut = () => {
     saveGitHubToken('')
@@ -657,7 +653,7 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
     }
   }
 
-  // ---- AUTH GATE (GitHub mode on live site) ----
+  // ---- AUTH GATE (GitHub OAuth on live site) ----
   if (!authReady) {
     return (
       <main className="admin-page">
@@ -669,53 +665,17 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
         </header>
 
         <section className="admin-auth-card">
-          <h1 className="admin-auth-title">Sign in to edit your site</h1>
+          <h1 className="admin-auth-title">Sign in to edit</h1>
           <p className="admin-auth-desc">
-            Changes commit straight to <code>{GITHUB_OWNER}/{GITHUB_REPO}</code> so you can update
-            reviews, ratings, and travel photos from anywhere — including your phone.
+            Restricted to the owner of <code>{GITHUB_OWNER}/{GITHUB_REPO}</code>.
           </p>
-
-          <ol className="admin-auth-steps">
-            <li>
-              Open{' '}
-              <a
-                href="https://github.com/settings/personal-access-tokens/new"
-                target="_blank"
-                rel="noreferrer"
-              >
-                GitHub Fine-Grained Tokens ↗
-              </a>
-            </li>
-            <li>
-              Select <strong>Only select repositories</strong> → <code>{GITHUB_REPO}</code>
-            </li>
-            <li>
-              Under <strong>Repository permissions</strong>, set <strong>Contents</strong> to{' '}
-              <strong>Read and write</strong>, then paste the token below.
-            </li>
-          </ol>
-
-          <form className="admin-auth-form" onSubmit={(e) => void handleConnectGitHub(e)}>
-            <input
-              type="password"
-              className="admin-input"
-              placeholder="github_pat_..."
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              autoComplete="off"
-            />
-            {authError && <p className="admin-error">{authError}</p>}
-            <button
-              type="submit"
-              className="admin-primary-btn"
-              disabled={!tokenInput.trim() || verifying}
-            >
-              {verifying ? 'Verifying…' : 'Connect GitHub'}
-            </button>
-          </form>
-          <p className="admin-auth-note">
-            Stored only in this browser&apos;s localStorage — never sent anywhere except GitHub.
-          </p>
+          {authError && <p className="admin-error">{authError}</p>}
+          <a href="/api/auth/github" className="admin-primary-btn admin-github-btn">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+            </svg>
+            <span>Sign in with GitHub</span>
+          </a>
         </section>
       </main>
     )

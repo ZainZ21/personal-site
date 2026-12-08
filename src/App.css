@@ -4209,3 +4209,14 @@
   color: var(--bg);
   font-weight: 600;
 }
+
+.admin-github-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  text-decoration: none;
+  padding: 0.65rem 1.1rem;
+  width: 100%;
+  box-sizing: border-box;
+}
