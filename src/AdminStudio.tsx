@@ -12,6 +12,14 @@ import {
   writeRepoJson,
   type StorageBackend,
 } from './adminStorage'
+import {
+  searchBooks,
+  searchGames,
+  searchMovies,
+  searchShows,
+  type MediaSearchResult,
+} from './adminSearch'
+import { AdminMapPicker } from './AdminMapPicker'
 import type { TravelPlace } from './TravelMap'
 
 type AdminSection = 'movies' | 'shows' | 'games' | 'books' | 'travel' | 'notes'
@@ -119,6 +127,108 @@ function slugify(input: string): string {
   )
 }
 
+function MediaAutoSearch({
+  kind,
+  onSelect,
+}: {
+  kind: 'movies' | 'shows' | 'games' | 'books'
+  onSelect: (result: MediaSearchResult) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<MediaSearchResult[]>([])
+  const [searching, setSearching] = useState(false)
+
+  useEffect(() => {
+    setQuery('')
+    setResults([])
+  }, [kind])
+
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed.length < 2) {
+      setResults([])
+      return
+    }
+    let cancelled = false
+    setSearching(true)
+    const timer = window.setTimeout(() => {
+      const fn =
+        kind === 'movies'
+          ? searchMovies
+          : kind === 'shows'
+            ? searchShows
+            : kind === 'games'
+              ? searchGames
+              : searchBooks
+      void fn(trimmed)
+        .then((res) => {
+          if (!cancelled) setResults(res)
+        })
+        .catch(() => {
+          if (!cancelled) setResults([])
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false)
+        })
+    }, 260)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [kind, query])
+
+  const placeholder =
+    kind === 'movies'
+      ? 'Search movies to auto-fill title & poster…'
+      : kind === 'shows'
+        ? 'Search TV shows or anime to auto-fill…'
+        : kind === 'games'
+          ? 'Search video games to auto-fill cover…'
+          : 'Search books to auto-fill cover & author…'
+
+  return (
+    <div className="admin-autocomplete">
+      <input
+        type="search"
+        className="admin-input"
+        placeholder={placeholder}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {searching && <span className="admin-search-spinner">Searching…</span>}
+      {results.length > 0 && (
+        <ul className="admin-search-dropdown" role="listbox">
+          {results.map((item, idx) => (
+            <li key={`${item.title}-${idx}`}>
+              <button
+                type="button"
+                className="admin-search-option"
+                onClick={() => {
+                  onSelect(item)
+                  setQuery('')
+                  setResults([])
+                }}
+              >
+                {item.poster ? (
+                  <img src={item.poster} alt="" className="admin-search-thumb" />
+                ) : (
+                  <span className="admin-search-thumb admin-search-thumb--empty" />
+                )}
+                <div className="admin-search-option-text">
+                  <span className="admin-search-option-title">{item.title}</span>
+                  <span className="admin-search-option-sub">
+                    {[item.year, item.subtitle].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function RatingPicker({
   value,
   onChange,
@@ -187,6 +297,7 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
 
   // Travel selection + upload
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null)
+  const [editingLocationId, setEditingLocationId] = useState<string | null>(null)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
 
   const showToast = useCallback((kind: 'ok' | 'err', text: string) => {
@@ -697,7 +808,7 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                       setSelectedMovieKey(null)
                     }}
                   >
-                    All Reviews ({letterboxd.entries.length})
+                    From your Letterboxd ({letterboxd.entries.length})
                   </button>
                 </div>
 
@@ -845,6 +956,29 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                                 Remove
                               </button>
                             </div>
+                          </div>
+
+                          <div className="admin-field">
+                            <span>Quick Fill</span>
+                            <MediaAutoSearch
+                              kind="movies"
+                              onSelect={(res) => {
+                                const oldTitle = film.title
+                                updateListFilm(activeList.id, idx, {
+                                  title: res.title,
+                                  poster: res.poster,
+                                })
+                                upsertMovieEntry(
+                                  oldTitle,
+                                  {
+                                    filmTitle: res.title,
+                                    filmYear: res.year,
+                                    poster: res.poster,
+                                  },
+                                  { ...film, title: res.title, poster: res.poster },
+                                )
+                              }}
+                            />
                           </div>
 
                           <label className="admin-field">
@@ -1003,6 +1137,20 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                           >
                             Delete Review
                           </button>
+                        </div>
+
+                        <div className="admin-field">
+                          <span>Quick Fill</span>
+                          <MediaAutoSearch
+                            kind="movies"
+                            onSelect={(res) =>
+                              patchEntry({
+                                filmTitle: res.title,
+                                filmYear: res.year,
+                                poster: res.poster,
+                              })
+                            }
+                          />
                         </div>
 
                         <label className="admin-field">
@@ -1216,6 +1364,24 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                             </div>
                           </div>
 
+                          <div className="admin-field">
+                            <span>Quick Fill</span>
+                            <MediaAutoSearch
+                              kind={section}
+                              onSelect={(res) =>
+                                patchItem({
+                                  title: res.title,
+                                  year: res.year ?? item.year,
+                                  poster: res.poster ?? item.poster,
+                                  ...(section === 'books' && res.subtitle
+                                    ? { subtitle: res.subtitle }
+                                    : {}),
+                                  ...(res.link ? { link: res.link } : {}),
+                                })
+                              }
+                            />
+                          </div>
+
                           <label className="admin-field">
                             <span>Title</span>
                             <input
@@ -1311,6 +1477,7 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                       }
                       setTravel([...travel, created])
                       setSelectedPlaceId(id)
+                      setEditingLocationId(id)
                     }}
                   >
                     + Add Place
@@ -1356,6 +1523,61 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                 <div className="admin-editor-col">
                   {selectedPlace ? (
                     <div className="admin-form">
+                      {editingLocationId === selectedPlace.id ? (
+                        <div className="admin-field">
+                          <div className="admin-field-header">
+                            <span>Pick on Map or Search</span>
+                            {selectedPlace.city !== 'New Place' && (
+                              <button
+                                type="button"
+                                className="admin-text-btn"
+                                onClick={() => setEditingLocationId(null)}
+                              >
+                                Done
+                              </button>
+                            )}
+                          </div>
+                          <AdminMapPicker
+                            coords={selectedPlace.coords}
+                            isoNumeric={selectedPlace.isoNumeric}
+                            selectedName={selectedPlace.city}
+                            onPick={(picked) => {
+                              const patch: Partial<TravelPlace> = {
+                                coords: picked.coords,
+                              }
+                              if (picked.isoNumeric) patch.isoNumeric = picked.isoNumeric
+                              if (picked.country) patch.country = picked.country
+                              if (picked.city) {
+                                patch.city = picked.city
+                              } else if (
+                                picked.country &&
+                                (!selectedPlace.city || selectedPlace.city === 'New Place')
+                              ) {
+                                patch.city = picked.country
+                              }
+                              updatePlace(selectedPlace.id, patch)
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="admin-location-summary">
+                          <div>
+                            <div className="admin-location-name">{selectedPlace.city}</div>
+                            <div className="admin-location-sub">
+                              {selectedPlace.country} · {selectedPlace.coords[1].toFixed(2)}°,{' '}
+                              {selectedPlace.coords[0].toFixed(2)}°
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="admin-secondary-btn"
+                            onClick={() => setEditingLocationId(selectedPlace.id)}
+                          >
+                            Change location
+                          </button>
+                        </div>
+                      )}
+
                       <div className="admin-row-2">
                         <label className="admin-field">
                           <span>City / Name</span>
@@ -1379,65 +1601,20 @@ export default function AdminStudio({ onExit }: { onExit: () => void }) {
                         </label>
                       </div>
 
-                      <div className="admin-row-2">
-                        <label className="admin-field">
-                          <span>Year / Date (optional)</span>
-                          <input
-                            type="text"
-                            className="admin-input"
-                            placeholder="e.g. 2026"
-                            value={selectedPlace.date ?? ''}
-                            onChange={(e) =>
-                              updatePlace(selectedPlace.id, {
-                                date: e.target.value || undefined,
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="admin-field">
-                          <span>ISO Country Code</span>
-                          <input
-                            type="text"
-                            className="admin-input"
-                            placeholder="e.g. 840 (USA)"
-                            value={selectedPlace.isoNumeric}
-                            onChange={(e) =>
-                              updatePlace(selectedPlace.id, { isoNumeric: e.target.value })
-                            }
-                          />
-                        </label>
-                      </div>
-
-                      <div className="admin-row-2">
-                        <label className="admin-field">
-                          <span>Longitude</span>
-                          <input
-                            type="number"
-                            step="0.0001"
-                            className="admin-input"
-                            value={selectedPlace.coords[0]}
-                            onChange={(e) =>
-                              updatePlace(selectedPlace.id, {
-                                coords: [Number(e.target.value) || 0, selectedPlace.coords[1]],
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="admin-field">
-                          <span>Latitude</span>
-                          <input
-                            type="number"
-                            step="0.0001"
-                            className="admin-input"
-                            value={selectedPlace.coords[1]}
-                            onChange={(e) =>
-                              updatePlace(selectedPlace.id, {
-                                coords: [selectedPlace.coords[0], Number(e.target.value) || 0],
-                              })
-                            }
-                          />
-                        </label>
-                      </div>
+                      <label className="admin-field">
+                        <span>Year / Date (optional)</span>
+                        <input
+                          type="text"
+                          className="admin-input"
+                          placeholder="e.g. 2026"
+                          value={selectedPlace.date ?? ''}
+                          onChange={(e) =>
+                            updatePlace(selectedPlace.id, {
+                              date: e.target.value || undefined,
+                            })
+                          }
+                        />
+                      </label>
 
                       <label className="admin-field">
                         <span>Note</span>

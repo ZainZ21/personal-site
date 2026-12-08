@@ -3983,3 +3983,229 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== ADMIN AUTO-SEARCH & MAP PICKER ==================== */
+
+.admin-autocomplete {
+  position: relative;
+}
+
+.admin-search-spinner {
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.74rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.admin-search-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  list-style: none;
+  margin: 0;
+  padding: 0.3rem;
+  background-color: var(--bg);
+  border: 1px solid var(--tab-border);
+  border-radius: 0.6rem;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.admin-search-option {
+  appearance: none;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 0.42rem;
+  padding: 0.42rem 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  text-align: left;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.admin-search-option:hover {
+  background-color: rgba(128, 128, 128, 0.16);
+}
+
+.admin-search-thumb {
+  width: 32px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 4px;
+  flex-shrink: 0;
+  background-color: rgba(128, 128, 128, 0.18);
+}
+
+.admin-search-thumb--empty {
+  display: inline-block;
+}
+
+.admin-search-option-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.admin-search-option-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-search-option-sub {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.admin-map-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.admin-map-wrap {
+  border: 1px solid var(--tab-border);
+  border-radius: 0.65rem;
+  background-color: var(--bg);
+  overflow: hidden;
+}
+
+.admin-map-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: crosshair;
+}
+
+.admin-map-country {
+  fill: rgba(128, 128, 128, 0.22);
+  stroke: var(--bg);
+  stroke-width: 0.6;
+  transition: fill 0.14s ease;
+}
+
+.admin-map-country:hover {
+  fill: rgba(128, 128, 128, 0.42);
+}
+
+.admin-map-country.is-selected {
+  fill: rgba(74, 210, 158, 0.52);
+}
+
+.admin-map-pin-ring {
+  fill: rgba(255, 255, 255, 0.24);
+  stroke: #ffffff;
+  stroke-width: 1.2;
+}
+
+.admin-map-pin-dot {
+  fill: #ffffff;
+}
+
+.admin-map-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.42rem 0.65rem;
+  border-top: 1px solid var(--tab-border);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.admin-map-coords-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.admin-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.admin-field-header > span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.admin-location-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--tab-border);
+  background-color: var(--bg);
+}
+
+.admin-location-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.admin-location-sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 0.12rem;
+}
+
+.admin-map-top-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.admin-map-search {
+  flex: 1;
+  min-width: 210px;
+}
+
+.admin-map-mode-tabs {
+  display: inline-flex;
+  border: 1px solid var(--tab-border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.admin-map-mode-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0.48rem 0.75rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.admin-map-mode-btn.is-active {
+  background-color: var(--fg);
+  color: var(--bg);
+  font-weight: 600;
+}

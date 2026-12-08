@@ -4,9 +4,12 @@
     "city": "Seattle",
     "country": "United States",
     "isoNumeric": "840",
-    "coords": [-122.3321, 47.6062],
+    "coords": [
+      -122.3321,
+      47.6062
+    ],
     "icon": "☕",
-    "note": "Home base — coffee, rain, and good food.",
+    "note": "",
     "photos": []
   },
   {
@@ -14,7 +17,10 @@
     "city": "Oregon",
     "country": "United States",
     "isoNumeric": "840",
-    "coords": [-120.5542, 43.8041],
+    "coords": [
+      -120.5542,
+      43.8041
+    ],
     "icon": "🌲",
     "note": "",
     "photos": []
@@ -24,7 +30,10 @@
     "city": "California",
     "country": "United States",
     "isoNumeric": "840",
-    "coords": [-119.4179, 36.7783],
+    "coords": [
+      -119.4179,
+      36.7783
+    ],
     "icon": "🌉",
     "note": "",
     "photos": []
@@ -34,7 +43,10 @@
     "city": "Florida",
     "country": "United States",
     "isoNumeric": "840",
-    "coords": [-81.5158, 27.6648],
+    "coords": [
+      -81.5158,
+      27.6648
+    ],
     "icon": "🌴",
     "note": "",
     "photos": []
@@ -44,7 +56,10 @@
     "city": "New York City",
     "country": "United States",
     "isoNumeric": "840",
-    "coords": [-74.006, 40.7128],
+    "coords": [
+      -74.006,
+      40.7128
+    ],
     "icon": "🗽",
     "date": "2026",
     "note": "Gov Ball 2026 & walking way too many miles.",
@@ -55,7 +70,10 @@
     "city": "Hawaii",
     "country": "United States",
     "isoNumeric": "840",
-    "coords": [-157.8583, 21.3069],
+    "coords": [
+      -157.8583,
+      21.3069
+    ],
     "icon": "🌺",
     "note": "",
     "photos": []
@@ -65,7 +83,10 @@
     "city": "South Korea",
     "country": "South Korea",
     "isoNumeric": "410",
-    "coords": [126.978, 37.5665],
+    "coords": [
+      126.978,
+      37.5665
+    ],
     "icon": "🏯",
     "note": "",
     "photos": []
@@ -75,7 +96,10 @@
     "city": "Vietnam",
     "country": "Vietnam",
     "isoNumeric": "704",
-    "coords": [108.2022, 16.0544],
+    "coords": [
+      108.2022,
+      16.0544
+    ],
     "icon": "🍜",
     "note": "",
     "photos": []
@@ -85,7 +109,10 @@
     "city": "Pakistan",
     "country": "Pakistan",
     "isoNumeric": "586",
-    "coords": [69.3451, 30.3753],
+    "coords": [
+      69.3451,
+      30.3753
+    ],
     "icon": "🕌",
     "note": "",
     "photos": []
@@ -95,9 +122,37 @@
     "city": "Turkey",
     "country": "Turkey",
     "isoNumeric": "792",
-    "coords": [35.2433, 38.9637],
+    "coords": [
+      35.2433,
+      38.9637
+    ],
     "icon": "🎈",
     "note": "",
     "photos": []
+  },
+  {
+    "id": "place-1796440067870",
+    "city": "Utah",
+    "country": "United States",
+    "isoNumeric": "840",
+    "coords": [
+      -111.6701,
+      39.3056
+    ],
+    "note": "",
+    "photos": []
+  },
+  {
+    "id": "place-1796440098336",
+    "city": "Hanoi",
+    "country": "Vietnam",
+    "isoNumeric": "704",
+    "coords": [
+      105.8412,
+      21.0245
+    ],
+    "note": "",
+    "photos": [],
+    "date": "2023"
   }
 ]

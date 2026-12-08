@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { GET as handleSearchGet } from './api/search.ts'
 
 function loadLocalEnv() {
   const envPath = path.resolve(import.meta.dirname, '.env.local')
@@ -294,6 +295,19 @@ function adminStudioPlugin(): Plugin {
   return {
     name: 'admin-studio-api',
     configureServer(server) {
+      server.middlewares.use('/api/search', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json')
+        res.setHeader('Cache-Control', 'no-store')
+        try {
+          const fullUrl = new URL(req.url ?? '/', 'http://localhost')
+          const response = await handleSearchGet(new Request(fullUrl.toString()))
+          res.statusCode = response.status
+          res.end(await response.text())
+        } catch {
+          res.end(JSON.stringify({ results: [] }))
+        }
+      })
+
       server.middlewares.use('/api/admin/file', async (req, res) => {
         res.setHeader('Content-Type', 'application/json')
         res.setHeader('Cache-Control', 'no-store')
