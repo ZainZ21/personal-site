@@ -1,8 +1,23 @@
 {
   "username": "zainz21",
   "profileUrl": "https://letterboxd.com/zainz21/",
-  "fetchedAt": "2026-12-22T13:49:50.813Z",
+  "fetchedAt": "2026-12-22T22:55:09.528Z",
   "entries": [
+    {
+      "id": "letterboxd-review-1646483638",
+      "filmTitle": "Resident Evil",
+      "filmYear": 2026,
+      "watchedDate": "2026-12-21",
+      "pubDate": "Wed, 23 Dec 2026 05:49:02 +1300",
+      "rating": null,
+      "liked": true,
+      "rewatch": false,
+      "hasSpoilers": false,
+      "review": "Starts pretty good but kinda loses it's footing about halfway through. Main character is pretty funny though and the movie is short enough to not over stay it's welcome",
+      "poster": "https://a.ltrbxd.com/resized/film-poster/1/3/0/2/7/1/7/1302717-untitled-resident-evil-reboot-0-600-0-900-crop.jpg?v=a688bf1bc7",
+      "link": "https://letterboxd.com/zainz21/film/resident-evil-2026/",
+      "tmdbId": "1423191"
+    },
     {
       "id": "letterboxd-review-1644322316",
       "filmTitle": "Dune: Part Three",
@@ -137,21 +152,6 @@
       "poster": "https://a.ltrbxd.com/resized/film-poster/1/4/2/8/8/0/142880-fukrey-0-600-0-900-crop.jpg?v=4c548e788d",
       "link": "https://letterboxd.com/zainz21/film/fukrey/",
       "tmdbId": "199139"
-    },
-    {
-      "id": "letterboxd-review-1495685274",
-      "filmTitle": "Buddy",
-      "filmYear": 2026,
-      "watchedDate": "2026-09-13",
-      "pubDate": "Mon, 14 Sep 2026 17:13:04 +1200",
-      "rating": null,
-      "liked": true,
-      "rewatch": false,
-      "hasSpoilers": false,
-      "review": "Mailbox was the MVP",
-      "poster": "https://a.ltrbxd.com/resized/film-poster/1/3/8/9/7/1/4/1389714-buddy-2026-0-600-0-900-crop.jpg?v=6a078eb95a",
-      "link": "https://letterboxd.com/zainz21/film/buddy-2026/",
-      "tmdbId": "1514026"
     }
   ],
   "lists": [
