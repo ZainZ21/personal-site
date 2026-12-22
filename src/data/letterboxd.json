@@ -1,8 +1,23 @@
 {
   "username": "zainz21",
   "profileUrl": "https://letterboxd.com/zainz21/",
-  "fetchedAt": "2026-12-21T14:52:29.708Z",
+  "fetchedAt": "2026-12-22T00:21:18.376Z",
   "entries": [
+    {
+      "id": "letterboxd-review-1644322316",
+      "filmTitle": "Dune: Part Three",
+      "filmYear": 2026,
+      "watchedDate": "2026-12-20",
+      "pubDate": "Tue, 22 Dec 2026 06:23:40 +1300",
+      "rating": null,
+      "liked": true,
+      "rewatch": false,
+      "hasSpoilers": false,
+      "review": "Pretty good but got me stuck in the snowstorm",
+      "poster": "https://a.ltrbxd.com/resized/film-poster/1/0/5/7/4/6/1/1057461-dune-part-three-0-600-0-900-crop.jpg?v=f577c5b9e7",
+      "link": "https://letterboxd.com/zainz21/film/dune-part-three/",
+      "tmdbId": "1170608"
+    },
     {
       "id": "letterboxd-review-1607912426",
       "filmTitle": "Eighth Grade",
@@ -137,21 +152,6 @@
       "poster": "https://a.ltrbxd.com/resized/film-poster/1/3/8/9/7/1/4/1389714-buddy-2026-0-600-0-900-crop.jpg?v=6a078eb95a",
       "link": "https://letterboxd.com/zainz21/film/buddy-2026/",
       "tmdbId": "1514026"
-    },
-    {
-      "id": "letterboxd-review-1476449841",
-      "filmTitle": "Another World",
-      "filmYear": 2025,
-      "watchedDate": "2026-08-30",
-      "pubDate": "Mon, 31 Aug 2026 18:11:22 +1200",
-      "rating": null,
-      "liked": true,
-      "rewatch": false,
-      "hasSpoilers": false,
-      "review": "Pretty good, but is a slow movie",
-      "poster": "https://a.ltrbxd.com/resized/film-poster/1/3/4/7/2/3/6/1347236-another-world-2025-2-0-600-0-900-crop.jpg?v=5e356e7149",
-      "link": "https://letterboxd.com/zainz21/film/another-world-2025-2/",
-      "tmdbId": "1470329"
     }
   ],
   "lists": [
