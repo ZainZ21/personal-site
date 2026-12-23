@@ -1,8 +1,23 @@
 {
   "username": "zainz21",
   "profileUrl": "https://letterboxd.com/zainz21/",
-  "fetchedAt": "2026-12-22T22:55:09.528Z",
+  "fetchedAt": "2026-12-23T05:45:22.851Z",
   "entries": [
+    {
+      "id": "letterboxd-watch-1647920387",
+      "filmTitle": "Moonlight",
+      "filmYear": 2016,
+      "watchedDate": "2026-12-22",
+      "pubDate": "Wed, 23 Dec 2026 18:23:15 +1300",
+      "rating": null,
+      "liked": true,
+      "rewatch": false,
+      "hasSpoilers": false,
+      "review": null,
+      "poster": "https://a.ltrbxd.com/resized/sm/upload/90/gn/c7/9k/qAwFbszz0kRyTuXmMeKQZCX3Q2O-0-600-0-900-crop.jpg?v=192bde15c6",
+      "link": "https://letterboxd.com/zainz21/film/moonlight-2016/",
+      "tmdbId": "376867"
+    },
     {
       "id": "letterboxd-review-1646483638",
       "filmTitle": "Resident Evil",
@@ -137,21 +152,6 @@
       "poster": "https://a.ltrbxd.com/resized/film-poster/1/0/4/0/2/9/0/1040290-street-fighter-2026-0-600-0-900-crop.jpg?v=5cc9002644",
       "link": "https://letterboxd.com/zainz21/film/street-fighter-2026/",
       "tmdbId": "1153576"
-    },
-    {
-      "id": "letterboxd-review-1509755032",
-      "filmTitle": "Fukrey",
-      "filmYear": 2013,
-      "watchedDate": "2026-09-24",
-      "pubDate": "Fri, 25 Sep 2026 18:42:16 +1200",
-      "rating": null,
-      "liked": false,
-      "rewatch": false,
-      "hasSpoilers": false,
-      "review": "It's like better than the average Bollywood film",
-      "poster": "https://a.ltrbxd.com/resized/film-poster/1/4/2/8/8/0/142880-fukrey-0-600-0-900-crop.jpg?v=4c548e788d",
-      "link": "https://letterboxd.com/zainz21/film/fukrey/",
-      "tmdbId": "199139"
     }
   ],
   "lists": [
