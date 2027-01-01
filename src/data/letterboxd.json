@@ -1,8 +1,23 @@
 {
   "username": "zainz21",
   "profileUrl": "https://letterboxd.com/zainz21/",
-  "fetchedAt": "2027-01-01T06:26:36.675Z",
+  "fetchedAt": "2027-01-01T19:43:13.543Z",
   "entries": [
+    {
+      "id": "letterboxd-review-1671991161",
+      "filmTitle": "Gifted",
+      "filmYear": 2017,
+      "watchedDate": "2027-01-01",
+      "pubDate": "Sat, 2 Jan 2027 08:40:37 +1300",
+      "rating": null,
+      "liked": true,
+      "rewatch": false,
+      "hasSpoilers": false,
+      "review": "It's a fine movie but they could have done more with it. Serviceable as a feel good movie",
+      "poster": "https://a.ltrbxd.com/resized/sm/upload/qr/og/nn/p2/2l1rACWEktbcxKGMPqvP5d905qC-0-600-0-900-crop.jpg?v=34855f96a1",
+      "link": "https://letterboxd.com/zainz21/film/gifted-2017/",
+      "tmdbId": "400928"
+    },
     {
       "id": "letterboxd-watch-1647920387",
       "filmTitle": "Moonlight",
@@ -137,21 +152,6 @@
       "poster": "https://a.ltrbxd.com/resized/film-poster/1/6/2/9/4/4/3/1629443-you-can-see-everything-0-600-0-900-crop.jpg?v=84f6724d74",
       "link": "https://letterboxd.com/zainz21/film/you-can-see-everything/",
       "tmdbId": "1765072"
-    },
-    {
-      "id": "letterboxd-review-1542680861",
-      "filmTitle": "Street Fighter",
-      "filmYear": 2026,
-      "watchedDate": "2026-10-17",
-      "pubDate": "Sun, 18 Oct 2026 12:08:23 +1300",
-      "rating": null,
-      "liked": false,
-      "rewatch": false,
-      "hasSpoilers": false,
-      "review": "Can't believe we're releasing unfinished movies now",
-      "poster": "https://a.ltrbxd.com/resized/film-poster/1/0/4/0/2/9/0/1040290-street-fighter-2026-0-600-0-900-crop.jpg?v=5cc9002644",
-      "link": "https://letterboxd.com/zainz21/film/street-fighter-2026/",
-      "tmdbId": "1153576"
     }
   ],
   "lists": [
